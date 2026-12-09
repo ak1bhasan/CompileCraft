@@ -18,18 +18,21 @@ export default function WelcomeScreen({
       className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-[var(--cc-editor-bg)] px-8 py-12"
     >
       <div data-testid="welcome-screen" className="w-full max-w-lg text-left">
-        <div className="flex items-center gap-3.5">
+        <div className="flex items-center gap-4">
           <img
             src={compilecraftLogo}
             alt="CompileCraft logo"
             data-testid="welcome-logo"
-            className="h-12 w-12 shrink-0 object-contain"
+            className="h-14 w-14 shrink-0 object-contain drop-shadow-[0_4px_14px_rgba(56,189,248,0.22)]"
           />
           <h1
             data-testid="welcome-title"
-            className="text-4xl font-light tracking-tight text-[var(--cc-text)]"
+            className="select-none text-4xl font-extrabold leading-none tracking-tight sm:text-5xl"
           >
-            CompileCraft
+            <span className="text-[var(--cc-text)]">Compile</span>
+            <span className="bg-gradient-to-r from-[var(--cc-icon-c)] via-[var(--cc-icon-cpp)] to-[var(--cc-primary)] bg-clip-text text-transparent">
+              Craft
+            </span>
           </h1>
         </div>
 
