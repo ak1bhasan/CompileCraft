@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -165,6 +166,7 @@ class CdpClient {
 }
 
 async function launchElectronWithCdp() {
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-e2e-console-'))
   const childEnv = {
     ...process.env,
     COMPILECRAFT_CLI_PATH: path.join(
@@ -172,6 +174,7 @@ async function launchElectronWithCdp() {
       'bin',
       process.platform === 'win32' ? 'compilecraft.exe' : 'compilecraft',
     ),
+    COMPILECRAFT_USER_DATA_DIR: userDataDir,
   }
   delete childEnv.ELECTRON_RUN_AS_NODE
 
@@ -235,7 +238,7 @@ async function launchElectronWithCdp() {
 
   const cdp = new CdpClient(target.webSocketDebuggerUrl)
   await cdp.connect()
-  return { child, cdp }
+  return { child, cdp, userDataDir }
 }
 
 async function selectLanguage(cdp, language) {
@@ -336,7 +339,7 @@ async function getConsoleState(cdp) {
 }
 
 async function runTests() {
-  const { child, cdp } = await launchElectronWithCdp()
+  const { child, cdp, userDataDir } = await launchElectronWithCdp()
   const results = []
 
   const runCase = async (name, fn) => {
@@ -869,6 +872,11 @@ int main() {
     cdp.close()
     try {
       child.kill()
+    } catch {
+      // ignore
+    }
+    try {
+      fs.rmSync(userDataDir, { recursive: true, force: true })
     } catch {
       // ignore
     }

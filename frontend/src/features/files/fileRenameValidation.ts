@@ -193,3 +193,137 @@ export function validateFolderName(
 
   return { valid: true, folderName: rawName, folderPath, error: '' }
 }
+
+export interface NewFileValidationResult {
+  valid: boolean
+  fileName: string
+  filePath: string
+  language: 'c' | 'cpp' | 'java'
+  error: string
+}
+
+export function validateNewFileName(
+  parentPath: string,
+  rawInput: string,
+  defaultExtension: '.c' | '.cpp' | '.java',
+  existingFiles: ReadonlyArray<{ id: string; name: string; path: string }>,
+  existingFolders: ReadonlyArray<string>,
+): NewFileValidationResult {
+  const defaultLanguage: 'c' | 'cpp' | 'java' =
+    defaultExtension === '.cpp' ? 'cpp' : defaultExtension === '.java' ? 'java' : 'c'
+  const normalizedParent = normalizeRelativePath(parentPath)
+
+  if (rawInput.trim().length === 0) {
+    return {
+      valid: false,
+      fileName: '',
+      filePath: '',
+      language: defaultLanguage,
+      error: 'Filename cannot be empty.',
+    }
+  }
+
+  if (/^\s|\s$/.test(rawInput) || rawInput.endsWith('.')) {
+    return {
+      valid: false,
+      fileName: '',
+      filePath: '',
+      language: defaultLanguage,
+      error: 'Filename cannot have leading/trailing spaces or end with a period.',
+    }
+  }
+
+  if (INVALID_WINDOWS_CHARS_RE.test(rawInput) || hasControlChar(rawInput)) {
+    return {
+      valid: false,
+      fileName: '',
+      filePath: '',
+      language: defaultLanguage,
+      error: 'Filename cannot contain < > : " / \\ | ? * or control characters.',
+    }
+  }
+
+  const dotIndex = rawInput.lastIndexOf('.')
+  let fileName: string
+  let language: 'c' | 'cpp' | 'java' = defaultLanguage
+
+  if (dotIndex >= 0) {
+    const stem = rawInput.slice(0, dotIndex)
+    const ext = rawInput.slice(dotIndex).toLowerCase()
+    if (!stem.trim()) {
+      return {
+        valid: false,
+        fileName: '',
+        filePath: '',
+        language: defaultLanguage,
+        error: 'Filename cannot be empty.',
+      }
+    }
+    if (ext === '.c') {
+      language = 'c'
+    } else if (ext === '.cpp') {
+      language = 'cpp'
+    } else if (ext === '.java') {
+      language = 'java'
+    } else {
+      return {
+        valid: false,
+        fileName: '',
+        filePath: '',
+        language: defaultLanguage,
+        error: 'Only .c, .cpp, and .java files are supported.',
+      }
+    }
+    fileName = `${stem}${ext}`
+  } else {
+    fileName = `${rawInput}${defaultExtension}`
+  }
+
+  const baseSegment = fileName.split('.')[0]
+  if (RESERVED_WINDOWS_NAME_RE.test(baseSegment)) {
+    return {
+      valid: false,
+      fileName: '',
+      filePath: '',
+      language,
+      error: 'Reserved Windows filenames (CON, PRN, AUX, NUL, COM1-9, LPT1-9) are not allowed.',
+    }
+  }
+
+  const filePath = normalizedParent ? `${normalizedParent}/${fileName}` : fileName
+  const targetPathLower = filePath.toLowerCase()
+  const targetNameLower = fileName.toLowerCase()
+
+  const duplicatePath = existingFiles.some(
+    (file) => normalizeRelativePath(file.path).toLowerCase() === targetPathLower,
+  )
+  const duplicateGlobalName = existingFiles.some(
+    (file) =>
+      parentFolderOf(file.path).toLowerCase() === normalizedParent.toLowerCase() &&
+      file.name.toLowerCase() === targetNameLower,
+  )
+  if (duplicatePath || duplicateGlobalName) {
+    return {
+      valid: false,
+      fileName,
+      filePath: '',
+      language,
+      error: `A file named "${fileName}" already exists.`,
+    }
+  }
+
+  const collidingFolder = existingFolders.some(
+    (folder) => normalizeRelativePath(folder).toLowerCase() === targetPathLower,
+  )
+  if (collidingFolder) {
+    return {
+      valid: false,
+      fileName,
+      filePath: '',
+      language,
+      error: `A folder named "${fileName}" already exists in this directory.`,
+    }
+  }
+
+  return { valid: true, fileName, filePath, language, error: '' }
+}

@@ -32,9 +32,7 @@ interface WorkspaceProps {
   jumpTarget: EditorJumpTarget | null
   onActivateTab: (fileId: string) => void
   onCloseTab: (fileId: string) => void
-  onSave: () => void
   onRevert: () => void
-  canSave: boolean
   canRevert: boolean
   onEditorChange: (value: string) => void
   onCursorChange: (position: CursorPosition) => void
@@ -73,9 +71,7 @@ export default function Workspace({
   jumpTarget,
   onActivateTab,
   onCloseTab,
-  onSave,
   onRevert,
-  canSave,
   canRevert,
   onEditorChange,
   onCursorChange,
@@ -134,9 +130,7 @@ export default function Workspace({
                 activeTabId={activeTabId}
                 onActivate={onActivateTab}
                 onClose={onCloseTab}
-                onSave={onSave}
                 onRevert={onRevert}
-                canSave={canSave}
                 canRevert={canRevert}
               />
             </div>

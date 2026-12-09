@@ -37,5 +37,19 @@ contextBridge.exposeInMainWorld('compilecraft', {
     persistUiState: (payload) =>
       ipcRenderer.invoke('compilecraft:workspace:persist-ui-state', payload),
     loadPersisted: () => ipcRenderer.invoke('compilecraft:workspace:load-persisted'),
+    openFile: () => ipcRenderer.invoke('compilecraft:workspace:open-file'),
+    saveExternalFile: (payload) =>
+      ipcRenderer.invoke('compilecraft:workspace:save-external-file', payload),
+    readExternalFile: (payload) =>
+      ipcRenderer.invoke('compilecraft:workspace:read-external-file', payload),
+    saveFileAs: (payload) => ipcRenderer.invoke('compilecraft:workspace:save-file-as', payload),
+    openFolder: () => ipcRenderer.invoke('compilecraft:workspace:open-folder'),
+    openWorkspaceFile: () => ipcRenderer.invoke('compilecraft:workspace:open-workspace-file'),
+    closeFolder: () => ipcRenderer.invoke('compilecraft:workspace:close-folder'),
+  },
+  windowControls: {
+    newWindow: () => ipcRenderer.invoke('compilecraft:window:new'),
+    closeWindow: () => ipcRenderer.invoke('compilecraft:window:close'),
+    exitApp: () => ipcRenderer.invoke('compilecraft:window:exit'),
   },
 })

@@ -32,12 +32,22 @@ import {
   subscribeExecutionEvents,
 } from '../services/compilerService'
 import {
+  closeCurrentWindow,
+  closeFolderOnDisk,
   createWorkspaceFolderOnDisk,
+  exitApplication,
   loadPersistedWorkspace,
   moveWorkspaceFileOnDisk,
+  openFileFromDisk,
+  openFolderFromDisk,
+  openNewWindow,
+  openWorkspaceFromFileOnDisk,
   persistWorkspaceUiState,
+  readExternalFileOnDisk,
   readWorkspaceFile,
   renameWorkspaceFileOnDisk,
+  saveExternalFileOnDisk,
+  saveFileAsOnDisk,
   saveWorkspaceAs,
   saveWorkspaceFile,
   selectWorkspaceDirectory,
@@ -57,6 +67,8 @@ import {
 type PendingAction =
   | { type: 'close'; fileId: string }
   | { type: 'revert'; fileId: string }
+  | { type: 'close-window'; dirtyNames: string[] }
+  | { type: 'exit-app'; dirtyNames: string[] }
   | null
 
 type SaveDialogState = {
@@ -139,7 +151,13 @@ export default function App() {
     errorMessage: '',
   })
   const [toast, setToast] = useState<WorkspaceToast>(null)
+  const [newFileTrigger, setNewFileTrigger] = useState<{
+    parentPath: string
+    defaultExtension: '.c' | '.cpp' | '.java'
+    seq: number
+  } | null>(null)
   const compileSeqRef = useRef(0)
+  const newFileTriggerSeqRef = useRef(0)
   const entrySeqRef = useRef(0)
   const jumpNonceRef = useRef(0)
   const toastSeqRef = useRef(0)
@@ -163,6 +181,13 @@ export default function App() {
   }, [toast])
 
   useEffect(() => {
+    const windowMode =
+      typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('windowMode')
+        : null
+    if (windowMode === 'new') {
+      return
+    }
     let cancelled = false
     void loadPersistedWorkspace().then((result) => {
       if (cancelled) {
@@ -453,6 +478,10 @@ export default function App() {
         activeFilePath: activeDocument?.path ?? null,
         openFilePaths: workspace.openTabs.map((doc) => doc.path),
         overwrite,
+        settings: {
+          selectedLanguage,
+          editorSettings,
+        },
       })
 
       if (result.needsConfirmation) {
@@ -489,8 +518,62 @@ export default function App() {
       }))
       showToast('success', `Saved workspace to ${result.workspaceRoot}`)
     },
-    [activeDocument?.path, saveDialog.parentDir, showToast, workspace],
+    [activeDocument?.path, editorSettings, saveDialog.parentDir, selectedLanguage, showToast, workspace],
   )
+
+  const handleSaveFileAs = useCallback(async () => {
+    if (!activeDocument) {
+      return
+    }
+    captureActiveViewState()
+    const editorVal = editorRef.current?.getValue()
+    const liveContent =
+      typeof editorVal === 'string' ? editorVal : activeDocument.content
+    const res = await saveFileAsOnDisk({
+      defaultFileName: activeDocument.name,
+      defaultPath: activeDocument.externalPath,
+      relativePath: activeDocument.externalPath ? undefined : activeDocument.path,
+      language: activeDocument.language,
+      content: liveContent,
+    })
+    if (res.canceled) {
+      return
+    }
+    if (!res.ok || !res.filePath || !res.name || !res.language) {
+      showToast('error', res.error || `Failed to save ${activeDocument.name}.`)
+      return
+    }
+    const nextPath = res.relativePath || res.name
+    const nextExternalPath = res.relativePath ? undefined : res.filePath
+    const isAlreadyDiskBacked = Boolean(workspace.diskRoot || activeDocument.externalPath)
+    const isSameLocation =
+      (activeDocument.externalPath &&
+        nextExternalPath &&
+        activeDocument.externalPath.toLowerCase() === nextExternalPath.toLowerCase()) ||
+      (!activeDocument.externalPath &&
+        workspace.diskRoot &&
+        res.relativePath &&
+        activeDocument.path.toLowerCase() === res.relativePath.toLowerCase())
+
+    if (isAlreadyDiskBacked && !isSameLocation) {
+      workspace.openExternalDocument({
+        name: res.name,
+        path: nextPath,
+        language: res.language,
+        content: liveContent,
+        externalPath: nextExternalPath,
+      })
+    } else {
+      workspace.updateDocumentAfterSaveAs(activeDocument.id, {
+        name: res.name,
+        path: nextPath,
+        language: res.language,
+        content: liveContent,
+        externalPath: nextExternalPath,
+      })
+    }
+    showToast('success', `Saved as ${res.filePath}`)
+  }, [activeDocument, captureActiveViewState, showToast, workspace])
 
   const handleSave = useCallback(async () => {
     if (!activeDocument) {
@@ -498,20 +581,35 @@ export default function App() {
     }
     captureActiveViewState()
 
-    if (!workspace.diskRoot) {
-      await handleStartSaveWorkspaceAs()
-      return
-    }
-
-    if (!activeDirty) {
-      return
-    }
-
     const editorVal = editorRef.current?.getValue()
     const liveContent =
       typeof editorVal === 'string' ? editorVal : activeDocument.content
     if (liveContent !== activeDocument.content) {
       workspace.updateContent(activeDocument.id, liveContent)
+    }
+
+    if (activeDocument.isUntitled) {
+      await handleSaveFileAs()
+      return
+    }
+
+    if (activeDocument.externalPath) {
+      const extResult = await saveExternalFileOnDisk({
+        filePath: activeDocument.externalPath,
+        content: liveContent,
+      })
+      if (!extResult.ok) {
+        showToast('error', extResult.error || `Failed to save ${activeDocument.name}.`)
+        return
+      }
+      workspace.saveDocument(activeDocument.id, liveContent)
+      showToast('success', `Saved ${activeDocument.name} to ${extResult.filePath}`)
+      return
+    }
+
+    if (!workspace.diskRoot) {
+      await handleSaveFileAs()
+      return
     }
 
     const result = await saveWorkspaceFile({
@@ -529,13 +627,244 @@ export default function App() {
     workspace.saveDocument(activeDocument.id, liveContent)
     showToast('success', `Saved ${activeDocument.name} to ${result.filePath}`)
   }, [
-    activeDirty,
     activeDocument,
     captureActiveViewState,
-    handleStartSaveWorkspaceAs,
+    handleSaveFileAs,
     showToast,
     workspace,
   ])
+
+  const handleNewFile = useCallback(() => {
+    setSidebarCollapsed(false)
+    const parentFolder =
+      activeDocument && !activeDocument.externalPath && activeDocument.path.includes('/')
+        ? activeDocument.path.slice(0, activeDocument.path.lastIndexOf('/'))
+        : ''
+    const defaultExtension: '.c' | '.cpp' | '.java' =
+      selectedLanguage === 'cpp' ? '.cpp' : selectedLanguage === 'java' ? '.java' : '.c'
+    const seq = ++newFileTriggerSeqRef.current
+    setNewFileTrigger({ parentPath: parentFolder, defaultExtension, seq })
+  }, [activeDocument, selectedLanguage])
+
+  const handleCreateFile = useCallback(
+    async (parentPath: string, fileName: string, fileLanguage: LanguageId) => {
+      captureActiveViewState()
+      const filePath = parentPath ? `${parentPath}/${fileName}` : fileName
+      workspace.createNamedFile({
+        name: fileName,
+        path: filePath,
+        language: fileLanguage,
+      })
+      return true
+    },
+    [captureActiveViewState, workspace],
+  )
+
+  const handleNewWindow = useCallback(() => {
+    void openNewWindow().then((res) => {
+      if (!res.ok && res.error) {
+        showToast('error', res.error)
+      }
+    })
+  }, [showToast])
+
+  const handleOpenFileFromDisk = useCallback(async () => {
+    const res = await openFileFromDisk()
+    if (res.canceled) {
+      return
+    }
+    if (!res.ok || !res.filePath || !res.name || !res.language || typeof res.content !== 'string') {
+      showToast('error', res.error || 'Failed to open file.')
+      return
+    }
+    captureActiveViewState()
+    workspace.openExternalDocument({
+      name: res.name,
+      path: res.relativePath || res.name,
+      language: res.language,
+      content: res.content,
+      externalPath: res.relativePath ? undefined : res.filePath,
+    })
+    showToast('success', `Opened ${res.name}`)
+  }, [captureActiveViewState, showToast, workspace])
+
+  const handleOpenFolder = useCallback(async () => {
+    const res = await openFolderFromDisk()
+    if (res.canceled) {
+      return
+    }
+    if (!res.ok || !res.found || !res.workspaceRoot) {
+      showToast('error', res.error || 'Failed to open folder.')
+      return
+    }
+    void stopExecution(activeRunIdRef.current)
+    activeRunIdRef.current = undefined
+    setCompileResultsByFile({})
+    setConsoleEntriesByFile({})
+    setStdinClosedByFile({})
+    setCompilingFileId(null)
+    setRunningFileId(null)
+    setJumpTarget(null)
+    workspace.loadDiskWorkspace(res)
+    showToast('success', `Opened folder ${res.workspaceName || res.workspaceRoot}`)
+  }, [showToast, workspace])
+
+  const handleOpenWorkspaceFromFile = useCallback(async () => {
+    const res = await openWorkspaceFromFileOnDisk()
+    if (res.canceled) {
+      return
+    }
+    if (!res.ok || !res.found || !res.workspaceRoot) {
+      showToast('error', res.error || 'Failed to open workspace file.')
+      return
+    }
+    void stopExecution(activeRunIdRef.current)
+    activeRunIdRef.current = undefined
+    setCompileResultsByFile({})
+    setConsoleEntriesByFile({})
+    setStdinClosedByFile({})
+    setCompilingFileId(null)
+    setRunningFileId(null)
+    setJumpTarget(null)
+    workspace.loadDiskWorkspace(res)
+    if (res.settings?.selectedLanguage) {
+      setSelectedLanguage(res.settings.selectedLanguage)
+    }
+    if (res.settings?.editorSettings) {
+      handleEditorSettingsChange({
+        ...editorSettings,
+        ...res.settings.editorSettings,
+        theme:
+          res.settings.editorSettings.theme === 'light'
+            ? 'light'
+            : res.settings.editorSettings.theme === 'dark'
+              ? 'dark'
+              : editorSettings.theme,
+      })
+    }
+    showToast('success', `Opened workspace ${res.workspaceName || res.workspaceRoot}`)
+  }, [editorSettings, handleEditorSettingsChange, showToast, workspace])
+
+  const getDirtyDocumentsWithLiveContent = useCallback(() => {
+    const activeId = workspace.activeTabId
+    const liveVal = activeId ? editorRef.current?.getValue() : undefined
+    if (
+      activeId &&
+      typeof liveVal === 'string' &&
+      workspace.documents[activeId] &&
+      liveVal !== workspace.documents[activeId].content
+    ) {
+      workspace.updateContent(activeId, liveVal)
+    }
+    return Object.values(workspace.documents)
+      .map((doc) =>
+        doc.id === activeId && typeof liveVal === 'string'
+          ? { ...doc, content: liveVal }
+          : doc,
+      )
+      .filter((doc) => doc.content !== doc.baseline)
+  }, [workspace])
+
+  const saveAllDirtyDocuments = useCallback(async (): Promise<boolean> => {
+    const dirtyDocs = getDirtyDocumentsWithLiveContent()
+    for (const doc of dirtyDocs) {
+      if (doc.isUntitled || (!doc.externalPath && !workspace.diskRoot)) {
+        const res = await saveFileAsOnDisk({
+          defaultFileName: doc.name,
+          defaultPath: doc.externalPath,
+          relativePath: doc.externalPath ? undefined : doc.path,
+          language: doc.language,
+          content: doc.content,
+        })
+        if (res.canceled || !res.ok || !res.filePath || !res.name || !res.language) {
+          if (!res.canceled && res.error) {
+            showToast('error', res.error)
+          }
+          return false
+        }
+        workspace.updateDocumentAfterSaveAs(doc.id, {
+          name: res.name,
+          path: res.relativePath || res.name,
+          language: res.language,
+          content: doc.content,
+          externalPath: res.relativePath ? undefined : res.filePath,
+        })
+      } else if (doc.externalPath) {
+        const res = await saveExternalFileOnDisk({
+          filePath: doc.externalPath,
+          content: doc.content,
+        })
+        if (!res.ok) {
+          showToast('error', res.error || `Failed to save ${doc.name}.`)
+          return false
+        }
+        workspace.saveDocument(doc.id, doc.content)
+      } else {
+        const res = await saveWorkspaceFile({
+          path: doc.path,
+          content: doc.content,
+          activeFilePath: activeDocument?.path ?? null,
+          openFilePaths: workspace.openTabs.map((t) => t.path),
+        })
+        if (!res.ok) {
+          showToast('error', res.error || `Failed to save ${doc.name}.`)
+          return false
+        }
+        workspace.saveDocument(doc.id, doc.content)
+      }
+    }
+    return true
+  }, [activeDocument?.path, getDirtyDocumentsWithLiveContent, showToast, workspace])
+
+  const handleCloseFolder = useCallback(async () => {
+    void stopExecution(activeRunIdRef.current)
+    activeRunIdRef.current = undefined
+    const res = await closeFolderOnDisk()
+    if (!res.ok && res.error) {
+      showToast('error', res.error)
+      return
+    }
+    setCompileResultsByFile({})
+    setConsoleEntriesByFile({})
+    setStdinClosedByFile({})
+    setCompilingFileId(null)
+    setRunningFileId(null)
+    setJumpTarget(null)
+    workspace.closeFolder()
+    showToast('success', 'Closed folder')
+  }, [showToast, workspace])
+
+  const handleCloseWindow = useCallback(() => {
+    const dirtyDocs = getDirtyDocumentsWithLiveContent()
+    if (dirtyDocs.length > 0) {
+      setPendingAction({
+        type: 'close-window',
+        dirtyNames: dirtyDocs.map((d) => d.name),
+      })
+      return
+    }
+    void closeCurrentWindow().then((res) => {
+      if (!res.ok && res.error) {
+        showToast('error', res.error)
+      }
+    })
+  }, [getDirtyDocumentsWithLiveContent, showToast])
+
+  const handleExitApp = useCallback(() => {
+    const dirtyDocs = getDirtyDocumentsWithLiveContent()
+    if (dirtyDocs.length > 0) {
+      setPendingAction({
+        type: 'exit-app',
+        dirtyNames: dirtyDocs.map((d) => d.name),
+      })
+      return
+    }
+    void exitApplication().then((res) => {
+      if (!res.ok && res.error) {
+        showToast('error', res.error)
+      }
+    })
+  }, [getDirtyDocumentsWithLiveContent, showToast])
 
   const handleCreateFolder = useCallback(
     async (parentPath: string, folderName: string) => {
@@ -562,7 +891,7 @@ export default function App() {
       const slashIdx = doc.path.lastIndexOf('/')
       const nextPath =
         slashIdx >= 0 ? `${doc.path.slice(0, slashIdx + 1)}${nextName}` : nextName
-      if (workspace.diskRoot) {
+      if (workspace.diskRoot && !doc.externalPath) {
         const res = await renameWorkspaceFileOnDisk({
           oldPath: doc.path,
           newPath: nextPath,
@@ -607,7 +936,7 @@ export default function App() {
         return false
       }
 
-      if (workspace.diskRoot) {
+      if (workspace.diskRoot && !doc.externalPath) {
         const res = await moveWorkspaceFileOnDisk({
           oldPath: doc.path,
           newPath: nextPath,
@@ -849,7 +1178,12 @@ export default function App() {
     if (action.type === 'revert') {
       let diskContent: string | undefined
       const doc = workspace.documents[action.fileId]
-      if (workspace.diskRoot && doc) {
+      if (doc?.externalPath) {
+        const res = await readExternalFileOnDisk(doc.externalPath)
+        if (res.ok && typeof res.content === 'string') {
+          diskContent = res.content
+        }
+      } else if (workspace.diskRoot && doc) {
         const res = await readWorkspaceFile(doc.path)
         if (res.ok && typeof res.content === 'string') {
           diskContent = res.content
@@ -858,6 +1192,51 @@ export default function App() {
       workspace.revertDocument(action.fileId, diskContent)
       editorRef.current?.resetView()
       setCursor({ line: 1, column: 1 })
+      return
+    }
+
+    if (action.type === 'close-window') {
+      const saved = await saveAllDirtyDocuments()
+      if (!saved) {
+        return
+      }
+      const res = await closeCurrentWindow()
+      if (!res.ok && res.error) {
+        showToast('error', res.error)
+      }
+      return
+    }
+
+    if (action.type === 'exit-app') {
+      const saved = await saveAllDirtyDocuments()
+      if (!saved) {
+        return
+      }
+      const res = await exitApplication()
+      if (!res.ok && res.error) {
+        showToast('error', res.error)
+      }
+    }
+  }
+
+  const handleSecondaryPending = () => {
+    if (!pendingAction) {
+      return
+    }
+    const action = pendingAction
+    setPendingAction(null)
+    if (action.type === 'close-window') {
+      void closeCurrentWindow().then((res) => {
+        if (!res.ok && res.error) {
+          showToast('error', res.error)
+        }
+      })
+    } else if (action.type === 'exit-app') {
+      void exitApplication().then((res) => {
+        if (!res.ok && res.error) {
+          showToast('error', res.error)
+        }
+      })
     }
   }
 
@@ -869,14 +1248,30 @@ export default function App() {
             ? 'This file has unsaved changes. Discarding will revert to the last saved version on disk.'
             : 'This file has unsaved session changes. Discarding will lose those edits. Nothing is written to disk yet.',
           confirmLabel: 'Discard',
+          secondaryLabel: undefined,
         }
-      : {
-          title: 'Revert unsaved changes?',
-          description: workspace.diskRoot
-            ? 'Restore this file to its last saved version on disk? Current edits will be discarded.'
-            : 'Restore this file to its last session baseline? Current edits will be discarded. Changes are not persisted to disk.',
-          confirmLabel: 'Revert',
-        }
+      : pendingAction?.type === 'close-window'
+        ? {
+            title: 'Save changes before closing window?',
+            description: `You have unsaved changes in: ${pendingAction.dirtyNames.join(', ')}. Do you want to save them before closing the window?`,
+            confirmLabel: 'Save & Close',
+            secondaryLabel: "Don't Save",
+          }
+        : pendingAction?.type === 'exit-app'
+          ? {
+              title: 'Save changes before exiting?',
+              description: `You have unsaved changes in: ${pendingAction.dirtyNames.join(', ')}. Do you want to save them before exiting CompileCraft?`,
+              confirmLabel: 'Save & Exit',
+              secondaryLabel: "Don't Save",
+            }
+          : {
+              title: 'Revert unsaved changes?',
+              description: workspace.diskRoot
+                ? 'Restore this file to its last saved version on disk? Current edits will be discarded.'
+                : 'Restore this file to its last session baseline? Current edits will be discarded. Changes are not persisted to disk.',
+              confirmLabel: 'Revert',
+              secondaryLabel: undefined,
+            }
 
   const statusText = useMemo(() => {
     if (!activeDocument) {
@@ -942,8 +1337,39 @@ export default function App() {
           dirtyFileIds={dirtyFileIds}
           onSelectFile={handleOpenFile}
           onRenameFile={handleRenameFile}
+          newFileTrigger={newFileTrigger}
+          onCreateFile={handleCreateFile}
           onCreateFolder={handleCreateFolder}
           onMoveFile={handleMoveFile}
+          onNewFile={handleNewFile}
+          onNewWindow={handleNewWindow}
+          onOpenFile={() => {
+            void handleOpenFileFromDisk()
+          }}
+          onOpenFolder={() => {
+            void handleOpenFolder()
+          }}
+          onOpenWorkspaceFromFile={() => {
+            void handleOpenWorkspaceFromFile()
+          }}
+          onSave={() => {
+            void handleSave()
+          }}
+          onSaveAs={() => {
+            void handleSaveFileAs()
+          }}
+          onCloseFolder={() => {
+            void handleCloseFolder()
+          }}
+          onCloseWindow={handleCloseWindow}
+          onExit={handleExitApp}
+          canSave={activeDocument !== null}
+          canSaveAs={activeDocument !== null}
+          canCloseFolder={
+            workspace.diskRoot !== null ||
+            explorerFiles.length > 0 ||
+            workspace.folders.length > 0
+          }
         />
         <Workspace
           tabs={workspace.openTabs}
@@ -955,11 +1381,7 @@ export default function App() {
           jumpTarget={jumpTarget}
           onActivateTab={handleActivateTab}
           onCloseTab={requestCloseTab}
-          onSave={() => {
-            void handleSave()
-          }}
           onRevert={requestRevert}
-          canSave={activeDocument !== null && (activeDirty || workspace.diskRoot === null)}
           canRevert={activeDirty}
           onEditorChange={handleEditorChange}
           onCursorChange={setCursor}
@@ -1054,9 +1476,11 @@ export default function App() {
         title={dialogCopy.title}
         description={dialogCopy.description}
         confirmLabel={dialogCopy.confirmLabel}
+        secondaryLabel={dialogCopy.secondaryLabel}
         onConfirm={() => {
           void confirmPending()
         }}
+        onSecondary={handleSecondaryPending}
         onCancel={() => setPendingAction(null)}
       />
     </div>

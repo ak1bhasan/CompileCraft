@@ -1118,17 +1118,21 @@ function isPermittedNetworkRequest(requestUrl, devUrl) {
 let activeMainWindow = null
 const workspaceHandlers = createWorkspaceHandlers({
   app,
+  BrowserWindow,
   dialog,
   ipcMain,
   getMainWindow: () => activeMainWindow,
 })
 
-function createMainWindow() {
+function createMainWindow(options = {}) {
   const devUrl = process.env.COMPILECRAFT_DEV_URL
 
   const mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
+    ...(typeof options.x === 'number' && typeof options.y === 'number'
+      ? { x: options.x, y: options.y }
+      : {}),
     minWidth: 1024,
     minHeight: 680,
     backgroundColor: '#0b0b12',
@@ -1158,18 +1162,30 @@ function createMainWindow() {
   })
 
   const webContentsId = mainWindow.webContents.id
+  mainWindow.on('focus', () => {
+    activeMainWindow = mainWindow
+  })
   mainWindow.on('closed', () => {
     if (activeMainWindow === mainWindow) {
-      activeMainWindow = null
+      activeMainWindow = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed()) ?? null
     }
     workspaceHandlers.clearSender(webContentsId)
     stopJobsMatching((job) => job.senderId === webContentsId)
   })
 
   if (devUrl) {
-    mainWindow.loadURL(devUrl)
+    if (options.freshWindow) {
+      const urlObj = new URL(devUrl)
+      urlObj.searchParams.set('windowMode', 'new')
+      mainWindow.loadURL(urlObj.toString())
+    } else {
+      mainWindow.loadURL(devUrl)
+    }
   } else {
-    mainWindow.loadFile(APP_INDEX_HTML)
+    mainWindow.loadFile(
+      APP_INDEX_HTML,
+      options.freshWindow ? { query: { windowMode: 'new' } } : undefined,
+    )
   }
 
   return mainWindow
@@ -1187,6 +1203,43 @@ app.whenReady().then(() => {
   ipcMain.handle('compilecraft:send-eof', handleSendEofRequest)
   ipcMain.handle('compilecraft:stop', handleStopRequest)
   ipcMain.handle('compilecraft:health', handleHealthCheck)
+  ipcMain.handle('compilecraft:window:new', (event) => {
+    const senderWin =
+      (event?.sender ? BrowserWindow.fromWebContents(event.sender) : null) ||
+      activeMainWindow
+    const bounds = senderWin && !senderWin.isDestroyed() ? senderWin.getBounds() : null
+    const nextWin = createMainWindow({
+      ...(bounds ? { x: bounds.x + 30, y: bounds.y + 30 } : {}),
+      freshWindow: true,
+    })
+    nextWin.show()
+    nextWin.focus()
+    return { ok: true, windowCount: BrowserWindow.getAllWindows().length }
+  })
+  ipcMain.handle('compilecraft:window:close', (event) => {
+    const win =
+      (event?.sender ? BrowserWindow.fromWebContents(event.sender) : null) ||
+      activeMainWindow
+    setImmediate(() => {
+      if (win && !win.isDestroyed()) {
+        win.close()
+      }
+    })
+    return { ok: true }
+  })
+  ipcMain.handle('compilecraft:window:exit', () => {
+    stopJobsMatching(() => true)
+    setImmediate(() => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) {
+          win.destroy()
+        }
+      }
+      app.quit()
+      setTimeout(() => app.exit(0), 250).unref()
+    })
+    return { ok: true }
+  })
   workspaceHandlers.register()
 
   createMainWindow()

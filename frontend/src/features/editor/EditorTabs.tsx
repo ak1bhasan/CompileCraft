@@ -1,4 +1,4 @@
-import { FileCode2, RotateCcw, Save, X } from 'lucide-react'
+import { FileCode2, RotateCcw, X } from 'lucide-react'
 import type { WorkspaceDocument } from '../../types/ide'
 import { isDocumentDirty } from './useWorkspace'
 
@@ -7,9 +7,7 @@ interface EditorTabsProps {
   activeTabId: string | null
   onActivate: (fileId: string) => void
   onClose: (fileId: string) => void
-  onSave: () => void
   onRevert: () => void
-  canSave: boolean
   canRevert: boolean
 }
 
@@ -18,9 +16,7 @@ export default function EditorTabs({
   activeTabId,
   onActivate,
   onClose,
-  onSave,
   onRevert,
-  canSave,
   canRevert,
 }: EditorTabsProps) {
   return (
@@ -89,17 +85,6 @@ export default function EditorTabs({
       </div>
 
       <div className="relative z-10 flex shrink-0 items-center gap-1 border-l border-[var(--cc-border)] bg-[var(--cc-bg)] px-1.5">
-        <button
-          type="button"
-          onClick={onSave}
-          disabled={!canSave}
-          title="Save active file (Ctrl+S)"
-          aria-label="Save session baseline"
-          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] text-[var(--cc-text-muted)] transition-colors enabled:hover:bg-[var(--cc-surface-elevated)] enabled:hover:text-[var(--cc-text)] disabled:opacity-40"
-        >
-          <Save size={12} />
-          Save
-        </button>
         <button
           type="button"
           onClick={onRevert}

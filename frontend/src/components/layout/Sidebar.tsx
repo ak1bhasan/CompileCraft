@@ -1,7 +1,8 @@
 import { FolderPlus, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { useState } from 'react'
-import type { ExampleFile } from '../../types/ide'
+import type { ExampleFile, LanguageId } from '../../types/ide'
 import FileExplorer from '../../features/files/FileExplorer'
+import FileMenu from '../../features/files/FileMenu'
 import { SIDEBAR_WIDTH_BOUNDS } from '../../features/layout/panelLayout'
 import ResizeHandle from './ResizeHandle'
 
@@ -19,8 +20,31 @@ interface SidebarProps {
   dirtyFileIds: string[]
   onSelectFile: (fileId: string) => void
   onRenameFile?: (fileId: string, nextName: string) => void | Promise<boolean | void>
+  newFileTrigger?: {
+    parentPath: string
+    defaultExtension: '.c' | '.cpp' | '.java'
+    seq: number
+  } | null
+  onCreateFile?: (
+    parentPath: string,
+    fileName: string,
+    language: LanguageId,
+  ) => void | Promise<boolean | void>
   onCreateFolder?: (parentPath: string, folderName: string) => void | Promise<boolean | void>
   onMoveFile?: (fileId: string, targetFolderPath: string) => void | Promise<boolean | void>
+  onNewFile: () => void
+  onNewWindow: () => void
+  onOpenFile: () => void
+  onOpenFolder: () => void
+  onOpenWorkspaceFromFile: () => void
+  onSave: () => void
+  onSaveAs: () => void
+  onCloseFolder: () => void
+  onCloseWindow: () => void
+  onExit: () => void
+  canSave: boolean
+  canSaveAs: boolean
+  canCloseFolder: boolean
 }
 
 export default function Sidebar({
@@ -37,8 +61,23 @@ export default function Sidebar({
   dirtyFileIds,
   onSelectFile,
   onRenameFile,
+  newFileTrigger = null,
+  onCreateFile,
   onCreateFolder,
   onMoveFile,
+  onNewFile,
+  onNewWindow,
+  onOpenFile,
+  onOpenFolder,
+  onOpenWorkspaceFromFile,
+  onSave,
+  onSaveAs,
+  onCloseFolder,
+  onCloseWindow,
+  onExit,
+  canSave,
+  canSaveAs,
+  canCloseFolder,
 }: SidebarProps) {
   const [dragging, setDragging] = useState(false)
   const [newFolderTrigger, setNewFolderTrigger] = useState<{
@@ -58,9 +97,26 @@ export default function Sidebar({
       >
       <div className="flex h-9 items-center gap-1 border-b border-[var(--cc-border)] px-1.5">
         {!collapsed ? (
-          <h2 className="min-w-0 flex-1 truncate px-1.5 text-[11px] font-semibold tracking-[0.08em] text-[var(--cc-text-secondary)] uppercase">
-            Explorer
-          </h2>
+          <div className="flex min-w-0 flex-1 items-center gap-1">
+            <h2 className="truncate px-1.5 text-[11px] font-semibold tracking-[0.08em] text-[var(--cc-text-secondary)] uppercase">
+              Explorer
+            </h2>
+            <FileMenu
+              onNewFile={onNewFile}
+              onNewWindow={onNewWindow}
+              onOpenFile={onOpenFile}
+              onOpenFolder={onOpenFolder}
+              onOpenWorkspaceFromFile={onOpenWorkspaceFromFile}
+              onSave={onSave}
+              onSaveAs={onSaveAs}
+              onCloseFolder={onCloseFolder}
+              onCloseWindow={onCloseWindow}
+              onExit={onExit}
+              canSave={canSave}
+              canSaveAs={canSaveAs}
+              canCloseFolder={canCloseFolder}
+            />
+          </div>
         ) : (
           <span className="flex-1" aria-hidden="true" />
         )}
@@ -110,8 +166,10 @@ export default function Sidebar({
             openFileIds={openFileIds}
             dirtyFileIds={dirtyFileIds}
             newFolderTrigger={newFolderTrigger}
+            newFileTrigger={newFileTrigger}
             onSelectFile={onSelectFile}
             onRenameFile={onRenameFile}
+            onCreateFile={onCreateFile}
             onCreateFolder={onCreateFolder}
             onMoveFile={onMoveFile}
           />

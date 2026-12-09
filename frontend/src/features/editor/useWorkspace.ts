@@ -347,6 +347,203 @@ export function useWorkspace() {
     setWorkspaceName(payload.workspaceName || 'CompileCraft-Workspace')
   }, [])
 
+  const createNewFile = useCallback(
+    (language: LanguageId, targetFolder?: string): WorkspaceDocument => {
+      const ext = language === 'c' ? '.c' : language === 'cpp' ? '.cpp' : '.java'
+      const basePrefix = language === 'java' ? 'Untitled' : 'untitled'
+      const normFolder = targetFolder ? normalizeRelativePath(targetFolder) : ''
+      const existingNames = new Set(
+        Object.values(documents).map((doc) => doc.name.toLowerCase()),
+      )
+
+      let index = 1
+      let candidateStem = basePrefix
+      let candidateName = `${candidateStem}${ext}`
+      while (existingNames.has(candidateName.toLowerCase())) {
+        index += 1
+        candidateStem = `${basePrefix}${index}`
+        candidateName = `${candidateStem}${ext}`
+      }
+
+      const content =
+        language === 'c'
+          ? '#include <stdio.h>\n\nint main(void) {\n    printf("Hello from CompileCraft!\\n");\n    return 0;\n}\n'
+          : language === 'cpp'
+            ? '#include <iostream>\nusing namespace std;\n\nint main() {\n    cout << "Hello from CompileCraft!" << endl;\n    return 0;\n}\n'
+            : `public class ${candidateStem} {\n    public static void main(String[] args) {\n        System.out.println("Hello from CompileCraft!");\n    }\n}\n`
+
+      const nextPath = normFolder ? `${normFolder}/${candidateName}` : candidateName
+      let nextId = `new_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
+      while (documents[nextId]) {
+        nextId = `new_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
+      }
+
+      const newDoc: WorkspaceDocument = {
+        id: nextId,
+        name: candidateName,
+        path: nextPath,
+        language,
+        content,
+        baseline: content,
+        viewState: null,
+      }
+
+      setDocuments((previous) => ({ ...previous, [nextId]: newDoc }))
+      if (normFolder) {
+        setFolders((previous) => collectAncestorFolders([...previous, normFolder]))
+      }
+      setOpenTabIds((previous) => [...previous, nextId])
+      setActiveTabId(nextId)
+      return newDoc
+    },
+    [documents],
+  )
+
+  const createNamedFile = useCallback(
+    (payload: { name: string; path: string; language: LanguageId }): WorkspaceDocument => {
+      const normPath = normalizeRelativePath(payload.path) || payload.name
+      let nextId = `new_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
+      while (documents[nextId]) {
+        nextId = `new_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
+      }
+
+      const newDoc: WorkspaceDocument = {
+        id: nextId,
+        name: payload.name,
+        path: normPath,
+        language: payload.language,
+        content: '',
+        baseline: '',
+        viewState: null,
+        isUntitled: true,
+      }
+
+      const folderPart = parentFolderOf(normPath)
+      setDocuments((previous) => ({ ...previous, [nextId]: newDoc }))
+      if (folderPart) {
+        setFolders((previous) => collectAncestorFolders([...previous, folderPart]))
+      }
+      setOpenTabIds((previous) => [...previous, nextId])
+      setActiveTabId(nextId)
+      return newDoc
+    },
+    [documents],
+  )
+
+  const openExternalDocument = useCallback(
+    (payload: {
+      name: string
+      path: string
+      language: LanguageId
+      content: string
+      externalPath?: string
+    }): string => {
+      const existing = Object.values(documents).find((doc) => {
+        if (payload.externalPath) {
+          return Boolean(
+            doc.externalPath &&
+              doc.externalPath.toLowerCase() === payload.externalPath.toLowerCase(),
+          )
+        }
+        return !doc.externalPath && doc.path.toLowerCase() === payload.path.toLowerCase()
+      })
+
+      if (existing) {
+        if (!isDocumentDirty(existing) && existing.content !== payload.content) {
+          setDocuments((previous) => ({
+            ...previous,
+            [existing.id]: {
+              ...existing,
+              content: payload.content,
+              baseline: payload.content,
+              externalPath: payload.externalPath ?? existing.externalPath,
+              isUntitled: false,
+            },
+          }))
+        }
+        setOpenTabIds((previous) =>
+          previous.includes(existing.id) ? previous : [...previous, existing.id],
+        )
+        setActiveTabId(existing.id)
+        return existing.id
+      }
+
+      let nextId = `ext_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
+      while (documents[nextId]) {
+        nextId = `ext_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
+      }
+
+      const nextDoc: WorkspaceDocument = {
+        id: nextId,
+        name: payload.name,
+        path: payload.path,
+        language: payload.language,
+        content: payload.content,
+        baseline: payload.content,
+        viewState: null,
+        externalPath: payload.externalPath,
+        isUntitled: false,
+      }
+
+      const folderPart = parentFolderOf(payload.path)
+      setDocuments((previous) => ({ ...previous, [nextId]: nextDoc }))
+      if (!payload.externalPath && folderPart) {
+        setFolders((previous) => collectAncestorFolders([...previous, folderPart]))
+      }
+      setOpenTabIds((previous) => [...previous, nextId])
+      setActiveTabId(nextId)
+      return nextId
+    },
+    [documents],
+  )
+
+  const updateDocumentAfterSaveAs = useCallback(
+    (
+      fileId: string,
+      payload: {
+        name: string
+        path: string
+        language: LanguageId
+        content: string
+        externalPath?: string
+      },
+    ) => {
+      setDocuments((previous) => {
+        const current = previous[fileId]
+        if (!current) {
+          return previous
+        }
+        return {
+          ...previous,
+          [fileId]: {
+            ...current,
+            name: payload.name,
+            path: payload.path,
+            language: payload.language,
+            content: payload.content,
+            baseline: payload.content,
+            externalPath: payload.externalPath,
+            isUntitled: false,
+          },
+        }
+      })
+      const folderPart = parentFolderOf(payload.path)
+      if (!payload.externalPath && folderPart) {
+        setFolders((previous) => collectAncestorFolders([...previous, folderPart]))
+      }
+    },
+    [],
+  )
+
+  const closeFolder = useCallback(() => {
+    setDocuments({})
+    setFolders([])
+    setOpenTabIds([])
+    setActiveTabId(null)
+    setDiskRoot(null)
+    setWorkspaceName('No Folder Open')
+  }, [])
+
   const openLanguage = useCallback(
     (language: LanguageId) => {
       const current = activeTabId ? documents[activeTabId] : undefined
@@ -395,6 +592,11 @@ export function useWorkspace() {
     createFolder,
     markWorkspaceSavedOnDisk,
     loadDiskWorkspace,
+    createNewFile,
+    createNamedFile,
+    openExternalDocument,
+    updateDocumentAfterSaveAs,
+    closeFolder,
     openLanguage,
     isDirty,
   }

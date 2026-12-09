@@ -337,8 +337,8 @@ async function runTests() {
       await selectLanguage(cdp, 'c')
       await replaceMonacoContent(cdp, editedCSrc1)
 
-      // Trigger Save Workspace As... via Save button on unsaved in-memory workspace!
-      await cdp.evalJs(`document.querySelector('button[aria-label="Save session baseline"]').click()`)
+      // Trigger Save Workspace As... via Save Workspace As button on unsaved in-memory workspace!
+      await cdp.evalJs(`document.querySelector('[data-testid="save-workspace-as-btn"]').click()`)
       await cdp.waitFor(
         `Boolean(document.querySelector('[data-testid="save-workspace-dialog"]'))`,
         6000,
@@ -419,7 +419,9 @@ async function runTests() {
         4000,
         'dirty dot shown after edit',
       )
-      await cdp.evalJs(`document.querySelector('button[aria-label="Save session baseline"]').click()`)
+      await cdp.evalJs(`document.querySelector('[data-testid="explorer-file-menu-btn"]').click()`)
+      await cdp.waitFor(`Boolean(document.querySelector('[data-testid="file-menu-save"]'))`, 4000, 'File menu opened')
+      await cdp.evalJs(`document.querySelector('[data-testid="file-menu-save"]').click()`)
       await cdp.waitFor(
         `!document.querySelector('[aria-label="Unsaved changes"]')`,
         5000,
