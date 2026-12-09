@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -161,9 +162,11 @@ class CdpClient {
 }
 
 async function launchElectron() {
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-e2e-ux-'))
   const env = {
     ...process.env,
     COMPILECRAFT_CLI_PATH: path.join(repoDir, 'bin', process.platform === 'win32' ? 'compilecraft.exe' : 'compilecraft'),
+    COMPILECRAFT_USER_DATA_DIR: userDataDir,
   }
   delete env.ELECTRON_RUN_AS_NODE
   const child = spawn(electronBin, [frontendDir, '--remote-debugging-port=0', '--no-sandbox'], {
@@ -188,7 +191,7 @@ async function launchElectron() {
   }
   const cdp = new CdpClient(target.webSocketDebuggerUrl)
   await cdp.connect()
-  return { child, cdp }
+  return { child, cdp, userDataDir }
 }
 
 async function selectLanguage(cdp, language) {
@@ -238,7 +241,7 @@ async function openExplorerFile(cdp, fileId) {
 }
 
 async function runTests() {
-  const { child, cdp } = await launchElectron()
+  const { child, cdp, userDataDir } = await launchElectron()
   const results = []
   const runCase = async (name, fn) => {
     try {
@@ -456,11 +459,12 @@ async function runTests() {
       )
 
       // Switch tab to demo-c (language-selector must remain 'java')
+      const demoCName = await cdp.evalJs(`document.querySelector('[data-testid="explorer-file-demo-c"]')?.textContent?.trim() || 'Main.c'`)
       await openExplorerFile(cdp, 'demo-c')
       await cdp.waitFor(
-        `document.querySelector('button[aria-label="Close Main.c"]')?.closest('div')?.className.includes('bg-[var(--cc-editor-bg)]')`,
+        `document.querySelector('button[aria-label="Close ' + ${JSON.stringify(demoCName)} + '"]')?.closest('div')?.className.includes('bg-[var(--cc-editor-bg)]')`,
         5000,
-        'Switched away to Main.c tab',
+        'Switched away to demo-c tab',
       )
       const langAfterDemoCOpen = await cdp.evalJs(`document.getElementById('language-selector')?.value`)
       if (langAfterDemoCOpen !== 'java') {
@@ -524,6 +528,7 @@ async function runTests() {
   } finally {
     cdp.close()
     child.kill()
+    try { fs.rmSync(userDataDir, { recursive: true, force: true }) } catch {}
   }
 
   const passed = results.filter((r) => r.ok).length

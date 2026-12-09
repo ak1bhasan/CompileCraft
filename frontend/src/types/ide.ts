@@ -24,6 +24,8 @@ export interface WorkspaceDocument {
   content: string
   baseline: string
   viewState: EditorViewState | null
+  externalPath?: string
+  isUntitled?: boolean
 }
 
 export interface CursorPosition {
@@ -202,6 +204,11 @@ export interface SelectWorkspaceDirectoryResult {
   error?: string
 }
 
+export interface WorkspaceSavedSettings {
+  selectedLanguage?: LanguageId
+  editorSettings?: Partial<EditorSettings>
+}
+
 export interface SaveWorkspacePayload {
   parentDir: string
   projectName: string
@@ -216,6 +223,7 @@ export interface SaveWorkspacePayload {
   activeFilePath?: string | null
   openFilePaths?: string[]
   overwrite?: boolean
+  settings?: WorkspaceSavedSettings
 }
 
 export interface SaveWorkspaceResult {
@@ -262,5 +270,51 @@ export interface LoadPersistedWorkspaceResult {
   files?: LoadedDiskWorkspaceFile[]
   activeFilePath?: string | null
   openFilePaths?: string[]
+  settings?: WorkspaceSavedSettings
+  error?: string
+}
+
+export interface OpenFileResult {
+  canceled: boolean
+  ok?: boolean
+  filePath?: string
+  relativePath?: string | null
+  name?: string
+  language?: LanguageId
+  content?: string
+  error?: string
+}
+
+export interface SaveFileAsPayload {
+  defaultFileName: string
+  defaultPath?: string
+  relativePath?: string
+  language: LanguageId
+  content: string
+}
+
+export interface SaveFileAsResult {
+  canceled: boolean
+  ok?: boolean
+  filePath?: string
+  relativePath?: string | null
+  name?: string
+  language?: LanguageId
+  error?: string
+}
+
+export interface SaveExternalFilePayload {
+  filePath: string
+  content: string
+}
+
+export interface OpenFolderOrWorkspaceResult extends LoadPersistedWorkspaceResult {
+  canceled?: boolean
+  ok?: boolean
+}
+
+export interface WindowActionResult {
+  ok: boolean
+  windowCount?: number
   error?: string
 }

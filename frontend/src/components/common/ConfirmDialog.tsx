@@ -5,8 +5,10 @@ interface ConfirmDialogProps {
   title: string
   description: string
   confirmLabel: string
+  secondaryLabel?: string
   cancelLabel?: string
   onConfirm: () => void
+  onSecondary?: () => void
   onCancel: () => void
 }
 
@@ -18,8 +20,10 @@ export default function ConfirmDialog({
   title,
   description,
   confirmLabel,
+  secondaryLabel,
   cancelLabel = 'Cancel',
   onConfirm,
+  onSecondary,
   onCancel,
 }: ConfirmDialogProps) {
   const cancelRef = useRef<HTMLButtonElement>(null)
@@ -128,6 +132,16 @@ export default function ConfirmDialog({
           >
             {cancelLabel}
           </button>
+          {secondaryLabel && onSecondary ? (
+            <button
+              type="button"
+              data-testid="confirm-dialog-secondary-btn"
+              onClick={onSecondary}
+              className="h-8 rounded-md border border-[var(--cc-border)] bg-[var(--cc-surface-elevated)] px-3 text-xs text-[var(--cc-text)] transition-colors hover:border-[var(--cc-danger-border)] hover:text-[var(--cc-danger-text)]"
+            >
+              {secondaryLabel}
+            </button>
+          ) : null}
           <button
             type="button"
             data-testid="confirm-dialog-confirm-btn"

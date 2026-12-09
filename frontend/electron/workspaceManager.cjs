@@ -85,9 +85,49 @@ function formatFsError(err, fallback) {
   return msg || fallback
 }
 
-function createWorkspaceHandlers({ app, dialog, ipcMain, getMainWindow }) {
+function createWorkspaceHandlers({ app, BrowserWindow, dialog, ipcMain, getMainWindow }) {
   const authorizedPickDirsBySender = new Map()
+  const authorizedExternalFilesBySender = new Map()
   const activeWorkspaceRootBySender = new Map()
+
+  function getTargetWindow(event) {
+    return (
+      (BrowserWindow && event?.sender ? BrowserWindow.fromWebContents(event.sender) : null) ||
+      getMainWindow() ||
+      undefined
+    )
+  }
+
+  function rememberAuthorizedExternalFile(senderId, filePath) {
+    let set = authorizedExternalFilesBySender.get(senderId)
+    if (!set) {
+      set = new Set()
+      authorizedExternalFilesBySender.set(senderId, set)
+    }
+    set.add(path.resolve(filePath))
+  }
+
+  async function readE2eDialogResponse() {
+    const e2eResponseFile = process.env.COMPILECRAFT_E2E_DIALOG_RESPONSE_FILE
+    if (typeof e2eResponseFile !== 'string' || e2eResponseFile.trim().length === 0) {
+      return null
+    }
+    const raw = await fs.promises.readFile(path.resolve(e2eResponseFile.trim()), 'utf8')
+    return JSON.parse(raw)
+  }
+
+  function computeRelativeWorkspacePath(senderId, resolvedFilePath) {
+    const root = activeWorkspaceRootBySender.get(senderId)
+    if (!root) {
+      return null
+    }
+    const resolvedRoot = path.resolve(root)
+    const rel = path.relative(resolvedRoot, resolvedFilePath)
+    if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+      return null
+    }
+    return rel.replace(/\\/g, '/')
+  }
 
   function getStateFilePath() {
     return path.join(app.getPath('userData'), 'workspace-state.json')
@@ -145,10 +185,8 @@ function createWorkspaceHandlers({ app, dialog, ipcMain, getMainWindow }) {
 
   async function selectDirectoryFromSystem() {
     const desktopPath = getDesktopPath()
-    const e2eResponseFile = process.env.COMPILECRAFT_E2E_DIALOG_RESPONSE_FILE
-    if (typeof e2eResponseFile === 'string' && e2eResponseFile.trim().length > 0) {
-      const raw = await fs.promises.readFile(path.resolve(e2eResponseFile.trim()), 'utf8')
-      const parsed = JSON.parse(raw)
+    const parsed = await readE2eDialogResponse()
+    if (parsed) {
       if (parsed.canceled) {
         return { canceled: true, desktopPath }
       }
@@ -312,6 +350,22 @@ function createWorkspaceHandlers({ app, dialog, ipcMain, getMainWindow }) {
       const openNorms = Array.isArray(payload.openFilePaths)
         ? payload.openFilePaths.map(normalizeRelativePath).filter(Boolean)
         : []
+
+      const workspaceFilePath = path.join(targetRoot, `${projectName}.compilecraft-workspace`)
+      const serializedWorkspace = {
+        name: projectName,
+        folders: [{ path: '.' }],
+        activeFilePath: activeNorm,
+        openFilePaths: openNorms,
+        ...(payload.settings && typeof payload.settings === 'object'
+          ? { settings: payload.settings }
+          : {}),
+      }
+      await fs.promises.writeFile(
+        workspaceFilePath,
+        JSON.stringify(serializedWorkspace, null, 2),
+        'utf8',
+      )
 
       await writePersistedMeta({
         workspaceRoot: targetRoot,
@@ -578,6 +632,7 @@ function createWorkspaceHandlers({ app, dialog, ipcMain, getMainWindow }) {
           error: `Previously saved workspace directory was not found: ${meta.workspaceRoot}`,
         }
       }
+      activeWorkspaceRootBySender.set(senderId, meta.workspaceRoot)
       const { folders, files } = await scanWorkspaceDirectory(
         meta.workspaceRoot,
         meta.fileIdsByPath || {},
@@ -594,7 +649,6 @@ function createWorkspaceHandlers({ app, dialog, ipcMain, getMainWindow }) {
         }
       }
 
-      activeWorkspaceRootBySender.set(senderId, meta.workspaceRoot)
       return {
         found: true,
         workspaceRoot: meta.workspaceRoot,
@@ -612,6 +666,439 @@ function createWorkspaceHandlers({ app, dialog, ipcMain, getMainWindow }) {
     }
   }
 
+  async function handleOpenFile(event) {
+    const senderId = event?.sender?.id ?? 0
+    try {
+      const e2e = await readE2eDialogResponse()
+      let chosenPath = null
+      if (e2e) {
+        if (e2e.canceled || !e2e.openFilePath) {
+          return { canceled: true }
+        }
+        chosenPath = path.resolve(e2e.openFilePath)
+      } else {
+        const result = await dialog.showOpenDialog(getTargetWindow(event), {
+          title: 'Open Source File',
+          defaultPath: activeWorkspaceRootBySender.get(senderId) || getDesktopPath(),
+          properties: ['openFile'],
+          filters: [
+            { name: 'Source Files', extensions: ['c', 'cpp', 'java'] },
+            { name: 'All Files', extensions: ['*'] },
+          ],
+        })
+        if (result.canceled || !Array.isArray(result.filePaths) || !result.filePaths[0]) {
+          return { canceled: true }
+        }
+        chosenPath = path.resolve(result.filePaths[0])
+      }
+
+      const stat = await fs.promises.stat(chosenPath).catch(() => null)
+      if (!stat || !stat.isFile()) {
+        return { canceled: false, ok: false, error: 'Selected path is not a readable file.' }
+      }
+      if (stat.size > MAX_SOURCE_BYTES) {
+        return { canceled: false, ok: false, error: 'Selected file exceeds the 512 KB source limit.' }
+      }
+      const name = path.basename(chosenPath)
+      const language = inferLanguageFromFilename(name)
+      if (!language) {
+        return {
+          canceled: false,
+          ok: false,
+          error: 'Unsupported file type. Only .c, .cpp, and .java files are supported.',
+        }
+      }
+
+      const content = await fs.promises.readFile(chosenPath, 'utf8')
+      rememberAuthorizedExternalFile(senderId, chosenPath)
+      const relativePath = computeRelativeWorkspacePath(senderId, chosenPath)
+      return {
+        canceled: false,
+        ok: true,
+        filePath: chosenPath,
+        relativePath,
+        name,
+        language,
+        content,
+      }
+    } catch (err) {
+      return {
+        canceled: false,
+        ok: false,
+        error: formatFsError(err, 'Failed to open file.'),
+      }
+    }
+  }
+
+  async function handleSaveExternalFile(event, payload) {
+    const senderId = event?.sender?.id ?? 0
+    try {
+      const rawPath = typeof payload?.filePath === 'string' ? path.resolve(payload.filePath) : ''
+      const authorized = authorizedExternalFilesBySender.get(senderId)
+      if (!rawPath || !authorized || !authorized.has(rawPath)) {
+        return { ok: false, error: 'Target file is not authorized for writing.' }
+      }
+      if (
+        typeof payload?.content !== 'string' ||
+        Buffer.byteLength(payload.content, 'utf8') > MAX_SOURCE_BYTES
+      ) {
+        return { ok: false, error: 'Invalid or oversized file content.' }
+      }
+      await fs.promises.mkdir(path.dirname(rawPath), { recursive: true })
+      await fs.promises.writeFile(rawPath, payload.content, 'utf8')
+      return { ok: true, filePath: rawPath }
+    } catch (err) {
+      return { ok: false, error: formatFsError(err, 'Failed to save file.') }
+    }
+  }
+
+  async function handleReadExternalFile(event, payload) {
+    const senderId = event?.sender?.id ?? 0
+    try {
+      const rawPath = typeof payload?.filePath === 'string' ? path.resolve(payload.filePath) : ''
+      const authorized = authorizedExternalFilesBySender.get(senderId)
+      if (!rawPath || !authorized || !authorized.has(rawPath)) {
+        return { ok: false, error: 'Target file is not authorized for reading.' }
+      }
+      const content = await fs.promises.readFile(rawPath, 'utf8')
+      return { ok: true, content }
+    } catch (err) {
+      return { ok: false, error: formatFsError(err, 'Failed to read file from disk.') }
+    }
+  }
+
+  async function handleSaveFileAs(event, payload) {
+    const senderId = event?.sender?.id ?? 0
+    try {
+      if (
+        typeof payload?.content !== 'string' ||
+        Buffer.byteLength(payload.content, 'utf8') > MAX_SOURCE_BYTES
+      ) {
+        return { canceled: false, ok: false, error: 'Invalid or oversized file content.' }
+      }
+
+      const defaultFileName =
+        typeof payload?.defaultFileName === 'string' && payload.defaultFileName.trim()
+          ? payload.defaultFileName.trim()
+          : 'untitled.c'
+      const activeRoot = activeWorkspaceRootBySender.get(senderId)
+      const relResolved =
+        activeRoot && typeof payload?.relativePath === 'string' && payload.relativePath.trim()
+          ? resolveInsideRoot(activeRoot, normalizeRelativePath(payload.relativePath) || '')
+          : null
+      const defaultPath =
+        typeof payload?.defaultPath === 'string' && payload.defaultPath.trim()
+          ? path.resolve(payload.defaultPath.trim())
+          : relResolved || path.join(activeRoot || getDesktopPath(), defaultFileName)
+
+      const fallbackLang = ALLOWED_LANGUAGES.has(payload?.language) ? payload.language : 'c'
+      const filterByLang = {
+        c: { name: 'C Source', extensions: ['c'] },
+        cpp: { name: 'C++ Source', extensions: ['cpp'] },
+        java: { name: 'Java Source', extensions: ['java'] },
+      }
+      const orderedFilters = [
+        filterByLang[fallbackLang],
+        ...Object.entries(filterByLang)
+          .filter(([langKey]) => langKey !== fallbackLang)
+          .map(([, filter]) => filter),
+        { name: 'All Files', extensions: ['*'] },
+      ]
+
+      const e2e = await readE2eDialogResponse()
+      let chosenPath = null
+      if (e2e) {
+        if (e2e.canceled || !e2e.saveAsFilePath) {
+          return { canceled: true }
+        }
+        chosenPath = path.resolve(e2e.saveAsFilePath)
+      } else {
+        const result = await dialog.showSaveDialog(getTargetWindow(event), {
+          title: 'Save File As',
+          defaultPath,
+          filters: orderedFilters,
+        })
+        if (result.canceled || !result.filePath) {
+          return { canceled: true }
+        }
+        chosenPath = path.resolve(result.filePath)
+      }
+
+      await fs.promises.mkdir(path.dirname(chosenPath), { recursive: true })
+      await fs.promises.writeFile(chosenPath, payload.content, 'utf8')
+      rememberAuthorizedExternalFile(senderId, chosenPath)
+      const name = path.basename(chosenPath)
+      const inferred = inferLanguageFromFilename(name)
+      const relativePath = computeRelativeWorkspacePath(senderId, chosenPath)
+
+      return {
+        canceled: false,
+        ok: true,
+        filePath: chosenPath,
+        relativePath,
+        name,
+        language: inferred || fallbackLang,
+      }
+    } catch (err) {
+      return {
+        canceled: false,
+        ok: false,
+        error: formatFsError(err, 'Failed to save file.'),
+      }
+    }
+  }
+
+  async function handleOpenFolder(event) {
+    const senderId = event?.sender?.id ?? 0
+    try {
+      const e2e = await readE2eDialogResponse()
+      let chosenDir = null
+      if (e2e) {
+        if (e2e.canceled || !e2e.openFolderPath) {
+          return { canceled: true, found: false }
+        }
+        chosenDir = path.resolve(e2e.openFolderPath)
+      } else {
+        const result = await dialog.showOpenDialog(getTargetWindow(event), {
+          title: 'Open Folder',
+          defaultPath: activeWorkspaceRootBySender.get(senderId) || getDesktopPath(),
+          properties: ['openDirectory'],
+        })
+        if (result.canceled || !Array.isArray(result.filePaths) || !result.filePaths[0]) {
+          return { canceled: true, found: false }
+        }
+        chosenDir = path.resolve(result.filePaths[0])
+      }
+
+      const stat = await fs.promises.stat(chosenDir).catch(() => null)
+      if (!stat || !stat.isDirectory()) {
+        return {
+          canceled: false,
+          ok: false,
+          found: false,
+          error: 'Selected location is not a readable directory.',
+        }
+      }
+
+      const { folders, files } = await scanWorkspaceDirectory(chosenDir, {})
+      const fileIdsByPath = {}
+      for (const file of files) {
+        fileIdsByPath[file.path] = file.id
+      }
+      const activeFilePath = files[0]?.path ?? null
+      const openFilePaths = activeFilePath ? [activeFilePath] : []
+
+      activeWorkspaceRootBySender.set(senderId, chosenDir)
+      await writePersistedMeta({
+        workspaceRoot: chosenDir,
+        activeFilePath,
+        openFilePaths,
+        fileIdsByPath,
+      })
+
+      return {
+        canceled: false,
+        ok: true,
+        found: true,
+        workspaceRoot: chosenDir,
+        workspaceName: path.basename(chosenDir),
+        folders,
+        files,
+        activeFilePath,
+        openFilePaths,
+      }
+    } catch (err) {
+      return {
+        canceled: false,
+        ok: false,
+        found: false,
+        error: formatFsError(err, 'Failed to open folder.'),
+      }
+    }
+  }
+
+  async function handleOpenWorkspaceFile(event) {
+    const senderId = event?.sender?.id ?? 0
+    try {
+      const e2e = await readE2eDialogResponse()
+      let wsFile = null
+      if (e2e) {
+        if (e2e.canceled || !e2e.openWorkspaceFilePath) {
+          return { canceled: true, found: false }
+        }
+        wsFile = path.resolve(e2e.openWorkspaceFilePath)
+      } else {
+        const result = await dialog.showOpenDialog(getTargetWindow(event), {
+          title: 'Open Workspace from File',
+          defaultPath: activeWorkspaceRootBySender.get(senderId) || getDesktopPath(),
+          properties: ['openFile'],
+          filters: [
+            {
+              name: 'CompileCraft Workspace',
+              extensions: ['compilecraft-workspace', 'code-workspace', 'json'],
+            },
+            {
+              name: 'Source Files',
+              extensions: ['c', 'cpp', 'java'],
+            },
+            { name: 'All Files', extensions: ['*'] },
+          ],
+        })
+        if (result.canceled || !Array.isArray(result.filePaths) || !result.filePaths[0]) {
+          return { canceled: true, found: false }
+        }
+        wsFile = path.resolve(result.filePaths[0])
+      }
+
+      const sourceLang = inferLanguageFromFilename(path.basename(wsFile))
+      if (sourceLang) {
+        const targetRoot = path.dirname(wsFile)
+        const { folders, files } = await scanWorkspaceDirectory(targetRoot, {})
+        const fileIdsByPath = {}
+        for (const file of files) {
+          fileIdsByPath[file.path] = file.id
+        }
+        const activeFilePath = path.basename(wsFile)
+        const openFilePaths = [activeFilePath]
+        activeWorkspaceRootBySender.set(senderId, targetRoot)
+        await writePersistedMeta({
+          workspaceRoot: targetRoot,
+          activeFilePath,
+          openFilePaths,
+          fileIdsByPath,
+        })
+        return {
+          canceled: false,
+          ok: true,
+          found: true,
+          workspaceRoot: targetRoot,
+          workspaceName: path.basename(targetRoot),
+          folders,
+          files,
+          activeFilePath,
+          openFilePaths,
+        }
+      }
+
+      const raw = await fs.promises.readFile(wsFile, 'utf8')
+      let parsed
+      try {
+        parsed = JSON.parse(raw)
+      } catch {
+        return {
+          canceled: false,
+          ok: false,
+          found: false,
+          error: 'Workspace file is not valid JSON.',
+        }
+      }
+
+      let rawRoot = null
+      if (Array.isArray(parsed?.folders) && typeof parsed.folders[0]?.path === 'string') {
+        rawRoot = parsed.folders[0].path
+      } else if (typeof parsed?.workspaceRoot === 'string' && parsed.workspaceRoot.trim()) {
+        rawRoot = parsed.workspaceRoot
+      }
+      if (!rawRoot) {
+        return {
+          canceled: false,
+          ok: false,
+          found: false,
+          error: 'Workspace file does not specify a folder path.',
+        }
+      }
+
+      const targetRoot = path.resolve(path.dirname(wsFile), rawRoot)
+      const stat = await fs.promises.stat(targetRoot).catch(() => null)
+      if (!stat || !stat.isDirectory()) {
+        return {
+          canceled: false,
+          ok: false,
+          found: false,
+          error: `Workspace folder does not exist: ${targetRoot}`,
+        }
+      }
+
+      const persistedIds =
+        parsed.fileIdsByPath && typeof parsed.fileIdsByPath === 'object' ? parsed.fileIdsByPath : {}
+      const { folders, files } = await scanWorkspaceDirectory(targetRoot, persistedIds)
+      const fileIdsByPath = {}
+      for (const file of files) {
+        fileIdsByPath[file.path] = file.id
+      }
+
+      const activeFilePath =
+        typeof parsed.activeFilePath === 'string' && parsed.activeFilePath
+          ? parsed.activeFilePath
+          : (files[0]?.path ?? null)
+      const openFilePaths =
+        Array.isArray(parsed.openFilePaths) && parsed.openFilePaths.length > 0
+          ? parsed.openFilePaths.filter((p) => typeof p === 'string')
+          : activeFilePath
+            ? [activeFilePath]
+            : []
+
+      const workspaceName =
+        (typeof parsed.name === 'string' && parsed.name.trim()) ||
+        (typeof parsed.workspaceName === 'string' && parsed.workspaceName.trim()) ||
+        path.basename(wsFile, path.extname(wsFile)) ||
+        path.basename(targetRoot)
+
+      const rawSettings =
+        parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : null
+      const extractedSettings = rawSettings
+        ? {
+            ...(typeof rawSettings.selectedLanguage === 'string' &&
+            ALLOWED_LANGUAGES.has(rawSettings.selectedLanguage)
+              ? { selectedLanguage: rawSettings.selectedLanguage }
+              : {}),
+            ...(rawSettings.editorSettings && typeof rawSettings.editorSettings === 'object'
+              ? { editorSettings: rawSettings.editorSettings }
+              : {}),
+          }
+        : undefined
+
+      activeWorkspaceRootBySender.set(senderId, targetRoot)
+      await writePersistedMeta({
+        workspaceRoot: targetRoot,
+        activeFilePath,
+        openFilePaths,
+        fileIdsByPath,
+      })
+
+      return {
+        canceled: false,
+        ok: true,
+        found: true,
+        workspaceRoot: targetRoot,
+        workspaceName,
+        folders,
+        files,
+        activeFilePath,
+        openFilePaths,
+        ...(extractedSettings ? { settings: extractedSettings } : {}),
+      }
+    } catch (err) {
+      return {
+        canceled: false,
+        ok: false,
+        found: false,
+        error: formatFsError(err, 'Failed to open workspace file.'),
+      }
+    }
+  }
+
+  async function handleCloseFolder(event) {
+    const senderId = event?.sender?.id ?? 0
+    try {
+      activeWorkspaceRootBySender.delete(senderId)
+      await clearPersistedMeta()
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, error: formatFsError(err, 'Failed to close folder.') }
+    }
+  }
+
   function register() {
     ipcMain.handle('compilecraft:workspace:select-dir', handleSelectDirectory)
     ipcMain.handle('compilecraft:workspace:save-as', handleSaveAs)
@@ -622,10 +1109,18 @@ function createWorkspaceHandlers({ app, dialog, ipcMain, getMainWindow }) {
     ipcMain.handle('compilecraft:workspace:move-file', handleMoveFile)
     ipcMain.handle('compilecraft:workspace:persist-ui-state', handlePersistUiState)
     ipcMain.handle('compilecraft:workspace:load-persisted', handleLoadPersisted)
+    ipcMain.handle('compilecraft:workspace:open-file', handleOpenFile)
+    ipcMain.handle('compilecraft:workspace:save-external-file', handleSaveExternalFile)
+    ipcMain.handle('compilecraft:workspace:read-external-file', handleReadExternalFile)
+    ipcMain.handle('compilecraft:workspace:save-file-as', handleSaveFileAs)
+    ipcMain.handle('compilecraft:workspace:open-folder', handleOpenFolder)
+    ipcMain.handle('compilecraft:workspace:open-workspace-file', handleOpenWorkspaceFile)
+    ipcMain.handle('compilecraft:workspace:close-folder', handleCloseFolder)
   }
 
   function clearSender(senderId) {
     authorizedPickDirsBySender.delete(senderId)
+    authorizedExternalFilesBySender.delete(senderId)
     activeWorkspaceRootBySender.delete(senderId)
   }
 

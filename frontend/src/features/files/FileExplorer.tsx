@@ -3,6 +3,7 @@ import {
   ChevronDown,
   ChevronRight,
   FileCode2,
+  FilePlus2,
   FileType,
   Folder,
   FolderInput,
@@ -12,12 +13,13 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ExampleFile } from '../../types/ide'
+import type { ExampleFile, LanguageId } from '../../types/ide'
 import {
   normalizeRelativePath,
   parentFolderOf,
   splitFilename,
   validateFolderName,
+  validateNewFileName,
   validateRenameStem,
 } from './fileRenameValidation'
 
@@ -30,8 +32,18 @@ interface FileExplorerProps {
   openFileIds: string[]
   dirtyFileIds: string[]
   newFolderTrigger?: { parentPath: string; seq: number } | null
+  newFileTrigger?: {
+    parentPath: string
+    defaultExtension: '.c' | '.cpp' | '.java'
+    seq: number
+  } | null
   onSelectFile: (fileId: string) => void
   onRenameFile?: (fileId: string, nextName: string) => void | Promise<boolean | void>
+  onCreateFile?: (
+    parentPath: string,
+    fileName: string,
+    language: LanguageId,
+  ) => void | Promise<boolean | void>
   onCreateFolder?: (parentPath: string, folderName: string) => void | Promise<boolean | void>
   onMoveFile?: (fileId: string, targetFolderPath: string) => void | Promise<boolean | void>
 }
@@ -71,6 +83,14 @@ interface FolderSessionProps {
   onDragOverFolder: (folderPath: string | null) => void
   onDropOnFolder: (folderPath: string, draggedFileId: string | null) => void
   newFolderInputRef: React.RefObject<HTMLInputElement | null>
+  newFileParentPath: string | null
+  newFileDraft: string
+  newFileError: string
+  onNewFileDraftChange: (value: string) => void
+  onStartNewFile: (parentPath: string) => void
+  onConfirmNewFile: () => void
+  onCancelNewFile: () => void
+  newFileInputRef: React.RefObject<HTMLInputElement | null>
 }
 
 function buildTree(
@@ -206,6 +226,79 @@ function NewFolderInlineRow({
   )
 }
 
+function NewFileInlineRow({
+  depth,
+  draft,
+  error,
+  inputRef,
+  onDraftChange,
+  onConfirm,
+  onCancel,
+}: {
+  depth: number
+  draft: string
+  error: string
+  inputRef: React.RefObject<HTMLInputElement | null>
+  onDraftChange: (value: string) => void
+  onConfirm: () => void
+  onCancel: () => void
+}) {
+  const paddingLeft = 8 + depth * 12
+  return (
+    <div className="flex flex-col gap-1 pr-2 py-1" style={{ paddingLeft }}>
+      <div className="flex items-center gap-1 rounded border border-[var(--cc-primary)] bg-[var(--cc-surface)] px-1.5 py-0.5">
+        <FileCode2 size={13} className="shrink-0 text-[var(--cc-primary)]" />
+        <input
+          ref={inputRef}
+          type="text"
+          data-testid="new-file-input"
+          aria-label="New file name"
+          placeholder="filename.c"
+          value={draft}
+          onChange={(event) => onDraftChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              onConfirm()
+            } else if (event.key === 'Escape') {
+              event.preventDefault()
+              onCancel()
+            }
+          }}
+          className="min-w-0 flex-1 bg-transparent text-xs text-[var(--cc-text)] outline-none"
+        />
+        <button
+          type="button"
+          data-testid="new-file-confirm-btn"
+          aria-label="Create file"
+          onClick={onConfirm}
+          className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-[var(--cc-success)] hover:bg-[var(--cc-hover)]"
+        >
+          <Check size={12} />
+        </button>
+        <button
+          type="button"
+          data-testid="new-file-cancel-btn"
+          aria-label="Cancel new file"
+          onClick={onCancel}
+          className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-[var(--cc-text-muted)] hover:bg-[var(--cc-hover)] hover:text-[var(--cc-text)]"
+        >
+          <X size={12} />
+        </button>
+      </div>
+      {error ? (
+        <p
+          role="alert"
+          data-testid="new-file-error-message"
+          className="text-[11px] leading-snug text-[var(--cc-danger-text)]"
+        >
+          {error}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
 function FolderNode({
   folder,
   depth,
@@ -323,6 +416,18 @@ function FolderNode({
               onDraftChange={folderOps.onNewFolderDraftChange}
               onConfirm={folderOps.onConfirmNewFolder}
               onCancel={folderOps.onCancelNewFolder}
+            />
+          ) : null}
+
+          {folderOps.newFileParentPath === folder.path ? (
+            <NewFileInlineRow
+              depth={depth + 1}
+              draft={folderOps.newFileDraft}
+              error={folderOps.newFileError}
+              inputRef={folderOps.newFileInputRef}
+              onDraftChange={folderOps.onNewFileDraftChange}
+              onConfirm={folderOps.onConfirmNewFile}
+              onCancel={folderOps.onCancelNewFile}
             />
           ) : null}
 
@@ -501,8 +606,10 @@ export default function FileExplorer({
   openFileIds,
   dirtyFileIds,
   newFolderTrigger = null,
+  newFileTrigger = null,
   onSelectFile,
   onRenameFile,
+  onCreateFile,
   onCreateFolder,
   onMoveFile,
 }: FileExplorerProps) {
@@ -520,13 +627,20 @@ export default function FileExplorer({
   const [newFolderDraft, setNewFolderDraft] = useState('')
   const [newFolderError, setNewFolderError] = useState('')
 
+  const [newFileParentPath, setNewFileParentPath] = useState<string | null>(null)
+  const [newFileDraft, setNewFileDraft] = useState('')
+  const [newFileDefaultExt, setNewFileDefaultExt] = useState<'.c' | '.cpp' | '.java'>('.c')
+  const [newFileError, setNewFileError] = useState('')
+
   const [draggedFileId, setDraggedFileId] = useState<string | null>(null)
   const [dragOverFolderPath, setDragOverFolderPath] = useState<string | null>(null)
   const [contextMenu, setContextMenu] = useState<ExplorerContextMenu | null>(null)
 
   const inputRef = useRef<HTMLInputElement | null>(null)
   const newFolderInputRef = useRef<HTMLInputElement | null>(null)
+  const newFileInputRef = useRef<HTMLInputElement | null>(null)
   const lastTriggerSeqRef = useRef<number>(0)
+  const lastNewFileTriggerSeqRef = useRef<number>(0)
 
   const expandWithAncestors = (folderPath: string) => {
     const normalized = normalizeRelativePath(folderPath)
@@ -545,16 +659,47 @@ export default function FileExplorer({
   const startNewFolder = (parentPath: string) => {
     setContextMenu(null)
     setEditingFileId(null)
+    setNewFileParentPath(null)
     expandWithAncestors(parentPath)
     setNewFolderParentPath(normalizeRelativePath(parentPath))
     setNewFolderDraft('')
     setNewFolderError('')
   }
 
+  const startNewFile = (
+    parentPath: string,
+    defaultExt: '.c' | '.cpp' | '.java' = newFileDefaultExt,
+  ) => {
+    setContextMenu(null)
+    setEditingFileId(null)
+    setNewFolderParentPath(null)
+    const normParent = normalizeRelativePath(parentPath)
+    expandWithAncestors(normParent)
+    const basePrefix = defaultExt === '.java' ? 'Untitled' : 'untitled'
+    const existingNames = new Set(files.map((file) => file.name.toLowerCase()))
+    let idx = 1
+    let suggested = `${basePrefix}${defaultExt}`
+    while (existingNames.has(suggested.toLowerCase())) {
+      idx += 1
+      suggested = `${basePrefix}${idx}${defaultExt}`
+    }
+    setNewFileDefaultExt(defaultExt)
+    setNewFileParentPath(normParent)
+    setNewFileDraft(suggested)
+    setNewFileError('')
+  }
+
   useEffect(() => {
     if (newFolderTrigger && newFolderTrigger.seq !== lastTriggerSeqRef.current) {
       lastTriggerSeqRef.current = newFolderTrigger.seq
       startNewFolder(newFolderTrigger.parentPath)
+    }
+  })
+
+  useEffect(() => {
+    if (newFileTrigger && newFileTrigger.seq !== lastNewFileTriggerSeqRef.current) {
+      lastNewFileTriggerSeqRef.current = newFileTrigger.seq
+      startNewFile(newFileTrigger.parentPath, newFileTrigger.defaultExtension)
     }
   })
 
@@ -570,6 +715,21 @@ export default function FileExplorer({
       newFolderInputRef.current?.focus()
     }
   }, [newFolderParentPath])
+
+  useEffect(() => {
+    if (newFileParentPath !== null) {
+      const el = newFileInputRef.current
+      if (el) {
+        el.focus()
+        const dotIdx = el.value.lastIndexOf('.')
+        if (dotIdx > 0) {
+          el.setSelectionRange(0, dotIdx)
+        } else {
+          el.select()
+        }
+      }
+    }
+  }, [newFileParentPath])
 
   useEffect(() => {
     if (!contextMenu) {
@@ -618,6 +778,42 @@ export default function FileExplorer({
     setNewFolderError('')
   }
 
+  const cancelNewFile = () => {
+    setNewFileParentPath(null)
+    setNewFileDraft('')
+    setNewFileError('')
+  }
+
+  const confirmNewFile = async () => {
+    if (newFileParentPath === null) {
+      return
+    }
+    const validation = validateNewFileName(
+      newFileParentPath,
+      newFileDraft,
+      newFileDefaultExt,
+      files,
+      folders,
+    )
+    if (!validation.valid) {
+      setNewFileError(validation.error)
+      newFileInputRef.current?.focus()
+      return
+    }
+    const created = await onCreateFile?.(
+      newFileParentPath,
+      validation.fileName,
+      validation.language,
+    )
+    if (created === false) {
+      setNewFileError('Could not create file at this location.')
+      newFileInputRef.current?.focus()
+      return
+    }
+    expandWithAncestors(newFileParentPath)
+    cancelNewFile()
+  }
+
   const confirmNewFolder = async () => {
     if (newFolderParentPath === null) {
       return
@@ -661,7 +857,24 @@ export default function FileExplorer({
   return (
     <div className="relative flex h-full flex-col">
       <div className="flex-1 overflow-auto py-1">
-        <FolderNode
+        {!diskRoot &&
+        files.length === 0 &&
+        folders.length === 0 &&
+        newFolderParentPath === null &&
+        newFileParentPath === null ? (
+          <div
+            data-testid="explorer-empty-state"
+            className="flex h-full flex-col items-center justify-center gap-1.5 px-4 text-center"
+          >
+            <p className="text-xs font-medium text-[var(--cc-text-secondary)]">
+              No folder open
+            </p>
+            <p className="text-[11px] leading-relaxed text-[var(--cc-text-muted)]">
+              Use File → Open Folder or New File to get started.
+            </p>
+          </div>
+        ) : (
+          <FolderNode
           folder={tree}
           depth={0}
           activeFileId={activeFileId}
@@ -717,8 +930,24 @@ export default function FileExplorer({
             onDragOverFolder: setDragOverFolderPath,
             onDropOnFolder: handleDropOnFolder,
             newFolderInputRef,
+            newFileParentPath,
+            newFileDraft,
+            newFileError,
+            onNewFileDraftChange: (value) => {
+              setNewFileDraft(value)
+              if (newFileError) {
+                setNewFileError('')
+              }
+            },
+            onStartNewFile: (folderPath) => startNewFile(folderPath),
+            onConfirmNewFile: () => {
+              void confirmNewFile()
+            },
+            onCancelNewFile: cancelNewFile,
+            newFileInputRef,
           }}
-        />
+          />
+        )}
       </div>
 
       {contextMenu?.kind === 'folder' ? (
@@ -727,6 +956,18 @@ export default function FileExplorer({
           style={{ left: contextMenu.x, top: contextMenu.y }}
           className="fixed z-50 min-w-36 rounded-md border border-[var(--cc-border)] bg-[var(--cc-surface-elevated)] py-1 shadow-lg"
         >
+          {onCreateFile ? (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="context-menu-new-file"
+              onClick={() => startNewFile(contextMenu.folderPath)}
+              className="flex w-full items-center gap-2 px-3 py-1 text-left text-xs text-[var(--cc-text)] hover:bg-[var(--cc-primary)]/20"
+            >
+              <FilePlus2 size={12} />
+              New File
+            </button>
+          ) : null}
           <button
             type="button"
             role="menuitem"
@@ -798,7 +1039,11 @@ export default function FileExplorer({
         title={diskRoot || 'In-memory workspace (use Save Workspace As... to persist to Desktop)'}
         className="truncate border-t border-[var(--cc-border)] px-3 py-2 text-[10px] text-[var(--cc-text-muted)]"
       >
-        {diskRoot ? 'Saved workspace • Compiles via CLI' : 'In-memory demos • Compiles via CLI'}
+        {diskRoot
+          ? 'Saved workspace • Compiles via CLI'
+          : files.length === 0 && folders.length === 0
+            ? 'No folder open'
+            : 'In-memory demos • Compiles via CLI'}
       </p>
     </div>
   )
