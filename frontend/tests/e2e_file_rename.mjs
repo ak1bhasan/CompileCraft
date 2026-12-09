@@ -142,6 +142,17 @@ async function launchElectron() {
   return { child, cdp }
 }
 
+async function selectLanguage(cdp, language) {
+  await cdp.evalJs(`(() => {
+    const select = document.getElementById('language-selector');
+    if (!select) throw new Error('language-selector missing');
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+    setter.call(select, ${JSON.stringify(language)});
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`)
+  await delay(40)
+}
+
 async function startInlineRename(cdp, fileId) {
   await cdp.evalJs(`document.querySelector('[data-testid="rename-file-btn-${fileId}"]').click()`)
   await cdp.waitFor(`Boolean(document.querySelector('[data-testid="rename-file-input"]'))`, 5000, 'rename input')
@@ -275,6 +286,11 @@ async function runTests() {
 
     await runCase('rename_cpp_and_java_files_and_compile', async () => {
       await cdp.evalJs(`document.querySelector('[data-testid="explorer-file-demo-cpp"]').click()`)
+      await delay(50)
+      const langAfterCppClick = await cdp.evalJs(`document.getElementById('language-selector')?.value`)
+      if (langAfterCppClick !== 'c') {
+        throw new Error(`Expected language-selector to stay 'c' after clicking C++ file, got ${langAfterCppClick}`)
+      }
       await startInlineRename(cdp, 'demo-cpp')
       await setRenameDraft(cdp, 'example')
       await cdp.sendKey('Enter', 'Enter', 13, '\r')
@@ -293,6 +309,11 @@ async function runTests() {
         5000,
         'Java file renamed to Student.java',
       )
+      const langAfterJavaClick = await cdp.evalJs(`document.getElementById('language-selector')?.value`)
+      if (langAfterJavaClick !== 'c') {
+        throw new Error(`Expected language-selector to stay 'c' after clicking Java file, got ${langAfterJavaClick}`)
+      }
+      await selectLanguage(cdp, 'java')
       await cdp.evalJs(`document.querySelector('button[aria-label="Run compiler"]').click()`)
       await cdp.waitFor(
         `document.querySelector('[data-testid="console-execution-status"]')?.textContent?.includes('Completed (JAVA)')`,

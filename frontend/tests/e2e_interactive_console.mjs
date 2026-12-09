@@ -238,6 +238,17 @@ async function launchElectronWithCdp() {
   return { child, cdp }
 }
 
+async function selectLanguage(cdp, language) {
+  await cdp.evalJs(`(() => {
+    const select = document.getElementById('language-selector');
+    if (!select) throw new Error('language-selector missing');
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+    setter.call(select, ${JSON.stringify(language)});
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`)
+  await delay(40)
+}
+
 async function selectLanguageAndSetSource(cdp, language, source) {
   await cdp.evalJs(`(() => {
     const select = document.getElementById('language-selector');
@@ -807,9 +818,9 @@ int main() {
       }
 
       const cases = [
-        { id: 'invalid-c', file: 'undeclared_var.c', stage: 'Semantic Error', needle: 'total' },
-        { id: 'invalid-cpp', file: 'type_mismatch.cpp', stage: 'Semantic Error', needle: 'Type mismatch' },
-        { id: 'invalid-java', file: 'SyntaxError.java', stage: 'Syntax Error', needle: 'syntax error' },
+        { id: 'invalid-c', lang: 'c', file: 'undeclared_var.c', stage: 'Semantic Error', needle: 'total' },
+        { id: 'invalid-cpp', lang: 'cpp', file: 'type_mismatch.cpp', stage: 'Semantic Error', needle: 'Type mismatch' },
+        { id: 'invalid-java', lang: 'java', file: 'SyntaxError.java', stage: 'Syntax Error', needle: 'syntax error' },
       ]
 
       for (const tc of cases) {
@@ -819,6 +830,13 @@ int main() {
           5000,
           `opened ${tc.file}`,
         )
+        if (tc.id === 'invalid-cpp') {
+          const currentLang = await cdp.evalJs(`document.getElementById('language-selector')?.value`)
+          if (currentLang !== 'c') {
+            throw new Error(`Expected language-selector to stay 'c' after clicking ${tc.file}, got ${currentLang}`)
+          }
+        }
+        await selectLanguage(cdp, tc.lang)
         await clickRun(cdp)
         await cdp.waitFor(
           `(document.getElementById('desktop-results-panel-errors')?.textContent || '').includes(${JSON.stringify(tc.stage)})`,

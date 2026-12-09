@@ -85,6 +85,7 @@ export default function App() {
   const [resultsTab, setResultsTab] = useState<ResultsTabId>('tokens')
   const [bottomTab, setBottomTab] = useState<BottomTabId>('output')
   const [cursor, setCursor] = useState<CursorPosition>({ line: 1, column: 1 })
+  const [selectedLanguage, setSelectedLanguage] = useState<LanguageId>('c')
   const [pendingAction, setPendingAction] = useState<PendingAction>(null)
   const [editorSettings, setEditorSettings] = useState<EditorSettings>(() => {
     try {
@@ -228,7 +229,7 @@ export default function App() {
   }, [])
 
   const activeDocument = workspace.activeDocument
-  const language: LanguageId | null = activeDocument?.language ?? null
+  const language: LanguageId = selectedLanguage
   const activeDirty = activeDocument ? isDocumentDirty(activeDocument) : false
   const activeCompileResult = activeDocument
     ? (compileResultsByFile[activeDocument.id] ?? null)
@@ -636,11 +637,7 @@ export default function App() {
   }
 
   const handleLanguageChange = (nextLanguage: LanguageId) => {
-    if (activeDocument?.language === nextLanguage) {
-      return
-    }
-    captureActiveViewState()
-    workspace.openLanguage(nextLanguage)
+    setSelectedLanguage(nextLanguage)
   }
 
   const handleEditorChange = (value: string) => {
@@ -697,7 +694,7 @@ export default function App() {
 
     try {
       const response = await startInteractiveRun({
-        language: activeDocument.language,
+        language: selectedLanguage,
         source: liveSource,
         fileName: activeDocument.name,
         runId,
@@ -734,7 +731,7 @@ export default function App() {
         setCompilingFileId(null)
       }
     }
-  }, [activeDocument, compilingFileId, runningFileId, workspace])
+  }, [activeDocument, compilingFileId, runningFileId, selectedLanguage, workspace])
 
   const handleStop = useCallback(() => {
     void stopExecution(activeRunIdRef.current)
@@ -952,6 +949,7 @@ export default function App() {
           tabs={workspace.openTabs}
           activeTabId={workspace.activeTabId}
           activeDocument={activeDocument}
+          selectedLanguage={selectedLanguage}
           editorRef={editorRef}
           editorSettings={editorSettings}
           jumpTarget={jumpTarget}
@@ -995,7 +993,7 @@ export default function App() {
         />
       </div>
       <StatusBar
-        language={language}
+        language={activeDocument ? selectedLanguage : null}
         cursor={cursor}
         editorSettings={editorSettings}
         status={statusText}
