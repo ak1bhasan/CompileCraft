@@ -327,3 +327,36 @@ export function validateNewFileName(
 
   return { valid: true, fileName, filePath, language, error: '' }
 }
+
+export function resolveUniqueCopyName(
+  sourceName: string,
+  targetFolderPath: string,
+  existingFiles: ReadonlyArray<{ name: string; path: string }>,
+  existingFolders: ReadonlyArray<string>,
+): string {
+  const normalizedTarget = normalizeRelativePath(targetFolderPath)
+  const occupiedPaths = new Set<string>([
+    ...existingFiles.map((file) => normalizeRelativePath(file.path).toLowerCase()),
+    ...existingFolders.map((folder) => normalizeRelativePath(folder).toLowerCase()),
+  ])
+
+  const candidatePath = (name: string) =>
+    (normalizedTarget ? `${normalizedTarget}/${name}` : name).toLowerCase()
+
+  if (!occupiedPaths.has(candidatePath(sourceName))) {
+    return sourceName
+  }
+
+  const { stem, extension } = splitFilename(sourceName)
+  let candidate = `${stem}_copy${extension}`
+  if (!occupiedPaths.has(candidatePath(candidate))) {
+    return candidate
+  }
+
+  let index = 2
+  while (occupiedPaths.has(candidatePath(candidate))) {
+    candidate = `${stem}_copy${index}${extension}`
+    index += 1
+  }
+  return candidate
+}

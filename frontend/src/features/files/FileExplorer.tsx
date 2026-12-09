@@ -2,14 +2,17 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  ClipboardPaste,
+  Copy,
   FileCode2,
   FilePlus2,
   FileType,
   Folder,
-  FolderInput,
   FolderOpen,
   FolderPlus,
   Pencil,
+  Scissors,
+  Trash2,
   X,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -46,6 +49,8 @@ interface FileExplorerProps {
   ) => void | Promise<boolean | void>
   onCreateFolder?: (parentPath: string, folderName: string) => void | Promise<boolean | void>
   onMoveFile?: (fileId: string, targetFolderPath: string) => void | Promise<boolean | void>
+  onCopyPasteFile?: (sourceFileId: string, targetFolderPath: string) => void | Promise<boolean | void>
+  onDeleteFile?: (fileId: string) => void
 }
 
 interface TreeFolder {
@@ -70,6 +75,7 @@ interface RenameSessionProps {
 interface FolderSessionProps {
   expandedFolders: Record<string, boolean>
   onToggleFolder: (folderPath: string) => void
+  onSelectFolderTarget: (folderPath: string) => void
   newFolderParentPath: string | null
   newFolderDraft: string
   newFolderError: string
@@ -305,10 +311,13 @@ function FolderNode({
   activeFileId,
   openFileIds,
   dirtyFileIds,
+  cutFileId,
   diskRoot,
   onSelectFile,
   canRename,
+  canFileContextMenu,
   canCreateFolder,
+  canFolderContextMenu,
   canMoveFile,
   rename,
   folderOps,
@@ -318,10 +327,13 @@ function FolderNode({
   activeFileId: string | null
   openFileIds: string[]
   dirtyFileIds: string[]
+  cutFileId: string | null
   diskRoot: string | null
   onSelectFile: (fileId: string) => void
   canRename: boolean
+  canFileContextMenu: boolean
   canCreateFolder: boolean
+  canFolderContextMenu: boolean
   canMoveFile: boolean
   rename: RenameSessionProps
   folderOps: FolderSessionProps
@@ -339,10 +351,11 @@ function FolderNode({
             : 'explorer-folder-root'
         }
         onContextMenu={(event) => {
-          if (!canCreateFolder) {
+          if (!canFolderContextMenu) {
             return
           }
           event.preventDefault()
+          folderOps.onSelectFolderTarget(folder.path)
           folderOps.onFolderContextMenu(folder.path, event.clientX, event.clientY)
         }}
         onDragOver={(event) => {
@@ -374,7 +387,10 @@ function FolderNode({
       >
         <button
           type="button"
-          onClick={() => folderOps.onToggleFolder(folder.path)}
+          onClick={() => {
+            folderOps.onSelectFolderTarget(folder.path)
+            folderOps.onToggleFolder(folder.path)
+          }}
           aria-expanded={open}
           aria-label={`${open ? 'Collapse' : 'Expand'} folder ${folder.name}`}
           className="flex min-w-0 flex-1 items-center gap-1.5 py-1 text-left text-xs text-[var(--cc-text-secondary)] hover:text-[var(--cc-text)]"
@@ -439,10 +455,13 @@ function FolderNode({
               activeFileId={activeFileId}
               openFileIds={openFileIds}
               dirtyFileIds={dirtyFileIds}
+              cutFileId={cutFileId}
               diskRoot={diskRoot}
               onSelectFile={onSelectFile}
               canRename={canRename}
+              canFileContextMenu={canFileContextMenu}
               canCreateFolder={canCreateFolder}
+              canFolderContextMenu={canFolderContextMenu}
               canMoveFile={canMoveFile}
               rename={rename}
               folderOps={folderOps}
@@ -453,6 +472,7 @@ function FolderNode({
             const active = file.id === activeFileId
             const isOpen = openFileIds.includes(file.id)
             const dirty = dirtyFileIds.includes(file.id)
+            const isCut = cutFileId === file.id
             const isEditing = rename.editingFileId === file.id
             const { extension } = splitFilename(file.name)
 
@@ -526,6 +546,7 @@ function FolderNode({
             return (
               <div
                 key={file.id}
+                data-cut={isCut ? 'true' : undefined}
                 draggable={canMoveFile}
                 onDragStart={(event) => {
                   event.dataTransfer.setData('text/compilecraft-file-id', file.id)
@@ -534,13 +555,15 @@ function FolderNode({
                 }}
                 onDragEnd={() => folderOps.onDragOverFolder(null)}
                 onContextMenu={(event) => {
-                  if (!canRename && !canMoveFile) {
+                  if (!canFileContextMenu) {
                     return
                   }
                   event.preventDefault()
                   rename.onFileContextMenu(file, event.clientX, event.clientY)
                 }}
                 className={`group flex w-full items-center gap-1.5 py-1 pr-2 text-xs transition-colors ${
+                  isCut ? 'opacity-50 ' : ''
+                }${
                   active
                     ? 'bg-[var(--cc-selection)] font-medium text-[var(--cc-text)]'
                     : 'text-[var(--cc-text-secondary)] hover:bg-[var(--cc-hover)] hover:text-[var(--cc-text)]'
@@ -550,10 +573,13 @@ function FolderNode({
                 <button
                   type="button"
                   data-testid={`explorer-file-${file.id}`}
-                  onClick={() => onSelectFile(file.id)}
+                  onClick={() => {
+                    folderOps.onSelectFolderTarget(parentFolderOf(file.path))
+                    onSelectFile(file.id)
+                  }}
                   aria-current={active ? 'page' : undefined}
                   className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
-                  title={diskRoot ? `${file.path} (${diskRoot})` : `${file.path} (in-memory demo)`}
+                  title={diskRoot ? `${file.path} (${diskRoot})` : file.path}
                 >
                   {fileIcon(file.language)}
                   <span className={`truncate ${isOpen && !active ? 'text-[var(--cc-text)]' : ''}`}>
@@ -598,7 +624,7 @@ type ExplorerContextMenu =
   | { kind: 'folder'; folderPath: string; x: number; y: number }
 
 export default function FileExplorer({
-  workspaceLabel = 'demo-workspace',
+  workspaceLabel = 'Workspace',
   diskRoot = null,
   files,
   folders = [],
@@ -612,9 +638,20 @@ export default function FileExplorer({
   onCreateFile,
   onCreateFolder,
   onMoveFile,
+  onCopyPasteFile,
+  onDeleteFile,
 }: FileExplorerProps) {
   const tree = useMemo(
-    () => buildTree(files, folders, diskRoot ? workspaceLabel : 'demo-workspace'),
+    () =>
+      buildTree(
+        files,
+        folders,
+        diskRoot
+          ? workspaceLabel
+          : workspaceLabel && workspaceLabel !== 'No Folder Open'
+            ? workspaceLabel
+            : 'Workspace',
+      ),
     [diskRoot, files, folders, workspaceLabel],
   )
 
@@ -635,7 +672,10 @@ export default function FileExplorer({
   const [draggedFileId, setDraggedFileId] = useState<string | null>(null)
   const [dragOverFolderPath, setDragOverFolderPath] = useState<string | null>(null)
   const [contextMenu, setContextMenu] = useState<ExplorerContextMenu | null>(null)
+  const [clipboard, setClipboard] = useState<{ mode: 'copy' | 'cut'; fileId: string } | null>(null)
+  const [selectedTargetFolderPath, setSelectedTargetFolderPath] = useState('')
 
+  const explorerRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
   const newFolderInputRef = useRef<HTMLInputElement | null>(null)
   const newFileInputRef = useRef<HTMLInputElement | null>(null)
@@ -736,11 +776,18 @@ export default function FileExplorer({
       return
     }
     const closeMenu = () => setContextMenu(null)
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setContextMenu(null)
+      }
+    }
     window.addEventListener('click', closeMenu)
     window.addEventListener('blur', closeMenu)
+    window.addEventListener('keydown', onKeyDown)
     return () => {
       window.removeEventListener('click', closeMenu)
       window.removeEventListener('blur', closeMenu)
+      window.removeEventListener('keydown', onKeyDown)
     }
   }, [contextMenu])
 
@@ -843,20 +890,100 @@ export default function FileExplorer({
     void onMoveFile(fileId, targetFolderPath)
   }
 
-  const availableMoveTargets = useMemo(() => {
-    const unique = new Set<string>([''])
-    for (const f of folders) {
-      const norm = normalizeRelativePath(f)
-      if (norm) {
-        unique.add(norm)
-      }
+  const activeClipboard = useMemo(() => {
+    if (!clipboard) {
+      return null
     }
-    return [...unique]
-  }, [folders])
+    return files.some((file) => file.id === clipboard.fileId) ? clipboard : null
+  }, [clipboard, files])
+
+  const handlePaste = async (targetFolderPath: string) => {
+    if (!activeClipboard) {
+      return
+    }
+    const normTarget = normalizeRelativePath(targetFolderPath)
+    if (activeClipboard.mode === 'copy') {
+      const ok = await onCopyPasteFile?.(activeClipboard.fileId, normTarget)
+      if (ok !== false) {
+        expandWithAncestors(normTarget)
+      }
+      return
+    }
+
+    const sourceFile = files.find((file) => file.id === activeClipboard.fileId)
+    if (!sourceFile) {
+      setClipboard(null)
+      return
+    }
+    if (parentFolderOf(sourceFile.path) === normTarget) {
+      setClipboard(null)
+      return
+    }
+    const moved = await onMoveFile?.(activeClipboard.fileId, normTarget)
+    if (moved !== false) {
+      setClipboard(null)
+      expandWithAncestors(normTarget)
+    }
+  }
+
+  const canFileContextMenu = Boolean(onRenameFile || onCopyPasteFile || onMoveFile || onDeleteFile)
+  const canFolderContextMenu = Boolean(
+    onCreateFolder || onCreateFile || onCopyPasteFile || onMoveFile,
+  )
 
   return (
-    <div className="relative flex h-full flex-col">
-      <div className="flex-1 overflow-auto py-1">
+    <div
+      ref={explorerRef}
+      data-testid="file-explorer"
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        const target = event.target as HTMLElement | null
+        if (
+          target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.isContentEditable)
+        ) {
+          return
+        }
+        if (
+          (event.ctrlKey || event.metaKey) &&
+          !event.altKey &&
+          !event.shiftKey &&
+          event.key.toLowerCase() === 'v' &&
+          activeClipboard
+        ) {
+          event.preventDefault()
+          event.stopPropagation()
+          void handlePaste(selectedTargetFolderPath)
+          return
+        }
+        if (event.key === 'Escape' && activeClipboard?.mode === 'cut') {
+          setClipboard(null)
+        }
+      }}
+      className="relative flex h-full flex-col outline-none"
+    >
+      <div
+        className="flex-1 overflow-auto py-1"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) {
+            setSelectedTargetFolderPath('')
+          }
+        }}
+        onContextMenu={(event) => {
+          if (
+            event.target !== event.currentTarget ||
+            !canFolderContextMenu ||
+            (!diskRoot && files.length === 0 && folders.length === 0)
+          ) {
+            return
+          }
+          event.preventDefault()
+          setSelectedTargetFolderPath('')
+          setContextMenu({ kind: 'folder', folderPath: '', x: event.clientX, y: event.clientY })
+        }}
+      >
         {!diskRoot &&
         files.length === 0 &&
         folders.length === 0 &&
@@ -880,10 +1007,13 @@ export default function FileExplorer({
           activeFileId={activeFileId}
           openFileIds={openFileIds}
           dirtyFileIds={dirtyFileIds}
+          cutFileId={activeClipboard?.mode === 'cut' ? activeClipboard.fileId : null}
           diskRoot={diskRoot}
           onSelectFile={onSelectFile}
           canRename={Boolean(onRenameFile)}
+          canFileContextMenu={canFileContextMenu}
           canCreateFolder={Boolean(onCreateFolder)}
+          canFolderContextMenu={canFolderContextMenu}
           canMoveFile={Boolean(onMoveFile)}
           rename={{
             editingFileId,
@@ -908,6 +1038,9 @@ export default function FileExplorer({
                 ...prev,
                 [folderPath]: !(prev[folderPath] ?? true),
               }))
+            },
+            onSelectFolderTarget: (folderPath) => {
+              setSelectedTargetFolderPath(normalizeRelativePath(folderPath))
             },
             newFolderParentPath,
             newFolderDraft,
@@ -953,6 +1086,7 @@ export default function FileExplorer({
       {contextMenu?.kind === 'folder' ? (
         <div
           role="menu"
+          data-testid="folder-context-menu"
           style={{ left: contextMenu.x, top: contextMenu.y }}
           className="fixed z-50 min-w-36 rounded-md border border-[var(--cc-border)] bg-[var(--cc-surface-elevated)] py-1 shadow-lg"
         >
@@ -968,69 +1102,103 @@ export default function FileExplorer({
               New File
             </button>
           ) : null}
-          <button
-            type="button"
-            role="menuitem"
-            data-testid="context-menu-new-folder"
-            onClick={() => startNewFolder(contextMenu.folderPath)}
-            className="flex w-full items-center gap-2 px-3 py-1 text-left text-xs text-[var(--cc-text)] hover:bg-[var(--cc-primary)]/20"
-          >
-            <FolderPlus size={12} />
-            New Folder
-          </button>
+          {onCreateFolder ? (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="context-menu-new-folder"
+              onClick={() => startNewFolder(contextMenu.folderPath)}
+              className="flex w-full items-center gap-2 px-3 py-1 text-left text-xs text-[var(--cc-text)] hover:bg-[var(--cc-primary)]/20"
+            >
+              <FolderPlus size={12} />
+              New Folder
+            </button>
+          ) : null}
+          {onCopyPasteFile || onMoveFile ? (
+            <div className="mt-1 border-t border-[var(--cc-border)] pt-1">
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="context-menu-paste"
+                disabled={!activeClipboard}
+                onClick={() => {
+                  const targetPath = contextMenu.folderPath
+                  setContextMenu(null)
+                  void handlePaste(targetPath)
+                }}
+                className="flex w-full items-center gap-2 px-3 py-1 text-left text-xs text-[var(--cc-text)] enabled:hover:bg-[var(--cc-primary)]/20 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ClipboardPaste size={12} />
+                Paste
+              </button>
+            </div>
+          ) : null}
         </div>
       ) : null}
 
       {contextMenu?.kind === 'file' ? (
         <div
           role="menu"
+          data-testid="file-context-menu"
           style={{ left: contextMenu.x, top: contextMenu.y }}
-          className="fixed z-50 min-w-44 rounded-md border border-[var(--cc-border)] bg-[var(--cc-surface-elevated)] py-1 shadow-lg"
+          className="fixed z-50 min-w-40 rounded-md border border-[var(--cc-border)] bg-[var(--cc-surface-elevated)] py-1 shadow-lg"
         >
-          {onRenameFile ? (
-            <button
-              type="button"
-              role="menuitem"
-              data-testid="context-menu-rename"
-              onClick={() => startRename(contextMenu.file)}
-              className="flex w-full items-center gap-2 px-3 py-1 text-left text-xs text-[var(--cc-text)] hover:bg-[var(--cc-primary)]/20"
-            >
-              <Pencil size={12} />
-              Rename
-            </button>
-          ) : null}
-          {onMoveFile ? (
-            <div className="mt-1 border-t border-[var(--cc-border)] pt-1">
-              <p className="px-3 py-0.5 text-[10px] font-semibold tracking-wider text-[var(--cc-text-muted)] uppercase">
-                Move to folder
-              </p>
-              <div className="max-h-36 overflow-auto">
-                {availableMoveTargets
-                  .filter((target) => target !== parentFolderOf(contextMenu.file.path))
-                  .map((target) => (
-                    <button
-                      key={target || '__root__'}
-                      type="button"
-                      role="menuitem"
-                      data-testid={
-                        target
-                          ? `context-menu-move-${target.replace(/\//g, '__')}`
-                          : 'context-menu-move-root'
-                      }
-                      onClick={() => {
-                        const targetFileId = contextMenu.file.id
-                        setContextMenu(null)
-                        void onMoveFile(targetFileId, target)
-                      }}
-                      className="flex w-full items-center gap-2 px-3 py-1 text-left text-xs text-[var(--cc-text-secondary)] hover:bg-[var(--cc-primary)]/20 hover:text-[var(--cc-text)]"
-                    >
-                      <FolderInput size={12} />
-                      <span className="truncate">{target || '/ (workspace root)'}</span>
-                    </button>
-                  ))}
-              </div>
-            </div>
-          ) : null}
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="context-menu-rename"
+            onClick={() => startRename(contextMenu.file)}
+            className="flex w-full items-center gap-2 px-3 py-1 text-left text-xs text-[var(--cc-text)] hover:bg-[var(--cc-primary)]/20"
+          >
+            <Pencil size={12} />
+            Rename
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="context-menu-copy"
+            onClick={() => {
+              const targetFile = contextMenu.file
+              setClipboard({ mode: 'copy', fileId: targetFile.id })
+              setSelectedTargetFolderPath(parentFolderOf(targetFile.path))
+              setContextMenu(null)
+              explorerRef.current?.focus()
+            }}
+            className="flex w-full items-center gap-2 px-3 py-1 text-left text-xs text-[var(--cc-text)] hover:bg-[var(--cc-primary)]/20"
+          >
+            <Copy size={12} />
+            Copy
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="context-menu-cut"
+            onClick={() => {
+              const targetFile = contextMenu.file
+              setClipboard({ mode: 'cut', fileId: targetFile.id })
+              setSelectedTargetFolderPath(parentFolderOf(targetFile.path))
+              setContextMenu(null)
+              explorerRef.current?.focus()
+            }}
+            className="flex w-full items-center gap-2 px-3 py-1 text-left text-xs text-[var(--cc-text)] hover:bg-[var(--cc-primary)]/20"
+          >
+            <Scissors size={12} />
+            Cut
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="context-menu-delete"
+            onClick={() => {
+              const targetFileId = contextMenu.file.id
+              setContextMenu(null)
+              onDeleteFile?.(targetFileId)
+            }}
+            className="flex w-full items-center gap-2 px-3 py-1 text-left text-xs text-[var(--cc-danger-text)] hover:bg-[var(--cc-danger-bg-strong)]"
+          >
+            <Trash2 size={12} />
+            Delete
+          </button>
         </div>
       ) : null}
 
@@ -1043,7 +1211,7 @@ export default function FileExplorer({
           ? 'Saved workspace • Compiles via CLI'
           : files.length === 0 && folders.length === 0
             ? 'No folder open'
-            : 'In-memory demos • Compiles via CLI'}
+            : 'Unsaved workspace • Compiles via CLI'}
       </p>
     </div>
   )

@@ -316,10 +316,13 @@ const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
 
     if (!fileId || !language) {
       return (
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 bg-[var(--cc-editor-bg)] px-6 text-center">
+        <div
+          data-testid="editor-empty-state"
+          className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 bg-[var(--cc-editor-bg)] px-6 text-center"
+        >
           <p className="text-sm font-medium text-[var(--cc-text)]">No file open</p>
           <p className="max-w-sm text-xs leading-relaxed text-[var(--cc-text-muted)]">
-            Open an in-memory example from the Explorer to start editing.
+            Use File → New File, Open File, or Open Folder to get started.
           </p>
         </div>
       )

@@ -166,7 +166,28 @@ class CdpClient {
 }
 
 async function launchElectronWithCdp() {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-e2e-console-'))
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-e2e-console-'))
+  const userDataDir = path.join(tempRoot, 'user-data')
+  const sampleDir = path.join(tempRoot, 'sample-ws')
+  const dialogResponseFile = path.join(tempRoot, 'dialog-response.json')
+  fs.mkdirSync(userDataDir, { recursive: true })
+  fs.mkdirSync(path.join(sampleDir, 'src', 'error-examples'), { recursive: true })
+  fs.writeFileSync(
+    path.join(sampleDir, 'src', 'error-examples', 'undeclared_var.c'),
+    'int main() {\n    int count = 5;\n    total = count + 1;\n    return 0;\n}\n',
+    'utf8',
+  )
+  fs.writeFileSync(
+    path.join(sampleDir, 'src', 'error-examples', 'type_mismatch.cpp'),
+    'int main() {\n    bool valid = 10 + 5;\n    return 0;\n}\n',
+    'utf8',
+  )
+  fs.writeFileSync(
+    path.join(sampleDir, 'src', 'error-examples', 'SyntaxError.java'),
+    'public class SyntaxError {\n    public static void main(String[] args) {\n        int x = 10\n        int y = x + 2;\n    }\n}\n',
+    'utf8',
+  )
+  fs.writeFileSync(dialogResponseFile, JSON.stringify({ openFolderPath: sampleDir }), 'utf8')
   const childEnv = {
     ...process.env,
     COMPILECRAFT_CLI_PATH: path.join(
@@ -175,6 +196,7 @@ async function launchElectronWithCdp() {
       process.platform === 'win32' ? 'compilecraft.exe' : 'compilecraft',
     ),
     COMPILECRAFT_USER_DATA_DIR: userDataDir,
+    COMPILECRAFT_E2E_DIALOG_RESPONSE_FILE: dialogResponseFile,
   }
   delete childEnv.ELECTRON_RUN_AS_NODE
 
@@ -238,7 +260,7 @@ async function launchElectronWithCdp() {
 
   const cdp = new CdpClient(target.webSocketDebuggerUrl)
   await cdp.connect()
-  return { child, cdp, userDataDir }
+  return { child, cdp, userDataDir: tempRoot }
 }
 
 async function selectLanguage(cdp, language) {
@@ -357,9 +379,36 @@ async function runTests() {
 
   try {
     await cdp.waitFor(
+      `Boolean(document.querySelector('[data-testid="explorer-empty-state"]') && document.querySelector('[data-testid="editor-empty-state"]'))`,
+      15000,
+      'CompileCraft IDE blank boot',
+    )
+
+    await cdp.evalJs(`document.querySelector('[data-testid="explorer-file-menu-btn"]').click()`)
+    await cdp.waitFor(`Boolean(document.querySelector('[data-testid="file-menu-new-file"]'))`, 4000, 'File menu New File')
+    await cdp.evalJs(`document.querySelector('[data-testid="file-menu-new-file"]').click()`)
+    await cdp.waitFor(`Boolean(document.querySelector('[data-testid="new-file-input"]'))`, 4000, 'New File inline input')
+    await cdp.send('Input.dispatchKeyEvent', {
+      type: 'keyDown',
+      key: 'Enter',
+      code: 'Enter',
+      windowsVirtualKeyCode: 13,
+      nativeVirtualKeyCode: 13,
+      text: '\r',
+      unmodifiedText: '\r',
+    })
+    await cdp.send('Input.dispatchKeyEvent', {
+      type: 'keyUp',
+      key: 'Enter',
+      code: 'Enter',
+      windowsVirtualKeyCode: 13,
+      nativeVirtualKeyCode: 13,
+    })
+
+    await cdp.waitFor(
       `Boolean(document.querySelector('.monaco-editor [role="textbox"], .monaco-editor textarea') && document.querySelector('button[aria-label="Run compiler"]'))`,
       15000,
-      'CompileCraft IDE boot',
+      'CompileCraft IDE editor ready',
     )
 
     await runCase('c_scanf_single_integer', async () => {
@@ -782,7 +831,7 @@ int main() {
       // Reload page to verify theme persistence
       await cdp.send('Page.reload')
       await cdp.waitFor(
-        `Boolean(document.querySelector('.monaco-editor [role="textbox"], .monaco-editor textarea') && document.documentElement.getAttribute('data-theme') === 'light')`,
+        `Boolean(document.querySelector('[data-testid="editor-empty-state"]') && document.documentElement.getAttribute('data-theme') === 'light')`,
         12000,
         'light theme persisted after reload',
       )
@@ -812,6 +861,14 @@ int main() {
     })
 
     await runCase('error_examples_folder_and_diagnostics', async () => {
+      await cdp.evalJs(`document.querySelector('[data-testid="explorer-file-menu-btn"]').click()`)
+      await cdp.waitFor(`Boolean(document.querySelector('[data-testid="file-menu-open-folder"]'))`, 4000, 'file menu open folder')
+      await cdp.evalJs(`document.querySelector('[data-testid="file-menu-open-folder"]').click()`)
+      await cdp.waitFor(
+        `Boolean(document.querySelector('button[aria-label$="folder error-examples"]'))`,
+        8000,
+        'error-examples folder loaded',
+      )
       const folderOk = await cdp.evalJs(`(() => ({
         hasErrorExamples: Boolean(document.querySelector('button[aria-label$="folder error-examples"]')),
         hasOldInvalid: Boolean(document.querySelector('button[aria-label$="folder invalid"]')),

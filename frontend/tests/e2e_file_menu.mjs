@@ -244,10 +244,14 @@ async function runTests() {
 
   try {
     await cdp.waitFor(
-      `Boolean(document.querySelector('[data-testid="explorer-file-menu-btn"]') && document.querySelector('.monaco-editor [role="textbox"], .monaco-editor textarea'))`,
+      `Boolean(document.querySelector('[data-testid="explorer-file-menu-btn"]') && document.querySelector('[data-testid="explorer-empty-state"]') && document.querySelector('[data-testid="editor-empty-state"]'))`,
       15000,
-      'IDE boot',
+      'IDE blank boot',
     )
+    const initialMonaco = await cdp.evalJs(`Boolean(document.querySelector('.monaco-editor'))`)
+    if (initialMonaco) {
+      throw new Error('Expected no Monaco editor open on fresh blank startup')
+    }
 
     await runCase('file_menu_items_and_no_tab_save_button', async () => {
       const tabButtons = await cdp.evalJs(`({
@@ -447,11 +451,19 @@ async function runTests() {
       await cdp2.connect()
       try {
         await cdp2.waitFor(
-          `Boolean(document.querySelector('[data-testid="explorer-file-menu-btn"]')) && Boolean(document.querySelector('.monaco-editor [role="textbox"], .monaco-editor textarea'))`,
+          `Boolean(document.querySelector('[data-testid="explorer-file-menu-btn"]')) && Boolean(document.querySelector('[data-testid="explorer-empty-state"]')) && Boolean(document.querySelector('[data-testid="editor-empty-state"]'))`,
           10000,
           'second window booted independently',
         )
-        // Verify independent demo workspace in 2nd window, dirty a file, and test prompt
+        // Create a blank file in 2nd window, dirty it, and test Close Window unsaved prompt
+        await clickFileMenuItem(cdp2, 'file-menu-new-file')
+        await cdp2.waitFor(`Boolean(document.querySelector('[data-testid="new-file-input"]'))`, 4000, '2nd window new-file-input')
+        await cdp2.sendKey('Enter', 'Enter', 13)
+        await cdp2.waitFor(
+          `Boolean(document.querySelector('.monaco-editor [role="textbox"], .monaco-editor textarea'))`,
+          8000,
+          '2nd window Monaco ready',
+        )
         await replaceMonacoContent(cdp2, '#include <stdio.h>\nint main() { return 0; }\n')
         await cdp2.waitFor(`Boolean(document.querySelector('[aria-label="Unsaved changes"]'))`, 4000, '2nd window dirty dot')
         await clickFileMenuItem(cdp2, 'file-menu-close-window')

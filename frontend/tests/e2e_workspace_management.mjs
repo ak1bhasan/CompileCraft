@@ -204,45 +204,77 @@ async function runTests() {
 
   let session1 = await launchElectron({ userDataDir, dialogResponseFile })
   let savedDesktopProjectDir = null
+  let mainCId = ''
 
   try {
     const { cdp } = session1
     await cdp.waitFor(
-      `Boolean(document.querySelector('[data-testid="explorer-file-demo-c"]') && document.querySelector('.monaco-editor [role="textbox"], .monaco-editor textarea'))`,
+      `Boolean(document.querySelector('[data-testid="explorer-empty-state"]') && document.querySelector('[data-testid="editor-empty-state"]'))`,
       15000,
-      'IDE boot',
+      'IDE blank boot',
     )
 
-    await runCase('default_workspace_has_Main_files_and_compiles_c_cpp_java', async () => {
-      const names = await cdp.evalJs(`({
-        c: document.querySelector('[data-testid="explorer-file-demo-c"]')?.textContent?.trim(),
-        cpp: document.querySelector('[data-testid="explorer-file-demo-cpp"]')?.textContent?.trim(),
-        java: document.querySelector('[data-testid="explorer-file-demo-java"]')?.textContent?.trim(),
-      })`)
-      if (names.c !== 'Main.c' || names.cpp !== 'Main.cpp' || names.java !== 'Main.java') {
-        throw new Error(`Unexpected default filenames: ${JSON.stringify(names)}`)
-      }
+    await runCase('create_main_files_from_blank_and_compile_c_cpp_java', async () => {
+      const specs = [
+        {
+          name: 'Main.c',
+          lang: 'c',
+          code: '#include <stdio.h>\nint main() {\n    printf("Large sum = 18\\n");\n    return 0;\n}\n',
+          expectedOut: 'Large sum = 18',
+        },
+        {
+          name: 'Main.cpp',
+          lang: 'cpp',
+          code: '#include <iostream>\nint main() {\n    std::cout << "Total = 28" << std::endl;\n    return 0;\n}\n',
+          expectedOut: 'Total = 28',
+        },
+        {
+          name: 'Main.java',
+          lang: 'java',
+          code: 'public class Main {\n    public static void main(String[] args) {\n        System.out.println("Result = 22");\n    }\n}\n',
+          expectedOut: 'Result = 22',
+        },
+      ]
 
-      for (const [id, lang, expectedOut] of [
-        ['demo-c', 'c', 'Large sum = 18'],
-        ['demo-cpp', 'cpp', 'Total = 28'],
-        ['demo-java', 'java', 'Result = 22'],
-      ]) {
-        await cdp.evalJs(`document.querySelector('[data-testid="explorer-file-${id}"]').click()`)
-        await delay(80)
-        if (id === 'demo-cpp') {
+      for (const spec of specs) {
+        await cdp.evalJs(`document.querySelector('[data-testid="explorer-file-menu-btn"]').click()`)
+        await cdp.waitFor(`Boolean(document.querySelector('[data-testid="file-menu-new-file"]'))`, 4000, 'file menu new file')
+        await cdp.evalJs(`document.querySelector('[data-testid="file-menu-new-file"]').click()`)
+        await cdp.waitFor(`Boolean(document.querySelector('[data-testid="new-file-input"]'))`, 4000, 'new file input')
+        await setReactInput(cdp, '[data-testid="new-file-input"]', spec.name)
+        await cdp.sendKey('Enter', 'Enter', 13, 0, '\r')
+        await cdp.waitFor(
+          `[...document.querySelectorAll('[data-testid^="explorer-file-"]')].some((el) => el.textContent?.trim() === ${JSON.stringify(spec.name)})`,
+          5000,
+          `${spec.name} created`,
+        )
+        await cdp.waitFor(
+          `Boolean(document.querySelector('.monaco-editor [role="textbox"], .monaco-editor textarea'))`,
+          8000,
+          `Monaco ready for ${spec.name}`,
+        )
+        if (spec.name === 'Main.cpp') {
           const currentLang = await cdp.evalJs(`document.getElementById('language-selector')?.value`)
           if (currentLang !== 'c') {
-            throw new Error(`Expected language-selector to stay 'c' after clicking ${id}, got ${currentLang}`)
+            throw new Error(`Expected language-selector to stay 'c' after creating ${spec.name}, got ${currentLang}`)
           }
         }
-        await selectLanguage(cdp, lang)
+        await selectLanguage(cdp, spec.lang)
+        await replaceMonacoContent(cdp, spec.code)
         await cdp.evalJs(`document.querySelector('button[aria-label="Run compiler"]').click()`)
         await cdp.waitFor(
-          `document.querySelector('[data-testid="program-output-stdout"]')?.textContent?.includes(${JSON.stringify(expectedOut)})`,
+          `document.querySelector('[data-testid="program-output-stdout"]')?.textContent?.includes(${JSON.stringify(spec.expectedOut)})`,
           8000,
-          `${id} compiled and ran`,
+          `${spec.name} compiled and ran`,
         )
+      }
+
+      mainCId = await cdp.evalJs(`(() => {
+        const el = [...document.querySelectorAll('[data-testid^="explorer-file-"]')].find((n) => n.textContent?.trim() === 'Main.c');
+        return el ? el.getAttribute('data-testid').replace('explorer-file-', '') : '';
+      })()`)
+      if (!mainCId) {
+        throw new Error('Could not find Main.c explorer item id')
       }
     })
 
@@ -263,7 +295,6 @@ async function runTests() {
         ['CON', 'Reserved'],
         ['bad/path', '< >'],
         ['..', 'Path traversal'],
-        ['SRC', 'already exists'],
       ]) {
         await setReactInput(cdp, '[data-testid="new-folder-input"]', badName)
         await cdp.sendKey('Enter', 'Enter', 13, 0, '\r')
@@ -286,6 +317,22 @@ async function runTests() {
         'utils folder rendered',
       )
 
+      // Verify case-insensitive duplicate folder rejection against 'utils'
+      await cdp.evalJs(`document.querySelector('[data-testid="explorer-new-folder-btn"]').click()`)
+      await cdp.waitFor(`Boolean(document.querySelector('[data-testid="new-folder-input"]'))`, 4000, 'new folder input for dup check')
+      await setReactInput(cdp, '[data-testid="new-folder-input"]', 'UTILS')
+      await cdp.sendKey('Enter', 'Enter', 13, 0, '\r')
+      const dupErrText = await cdp.waitFor(
+        `document.querySelector('[data-testid="new-folder-error"]')?.textContent`,
+        4000,
+        'duplicate folder error',
+      )
+      if (!dupErrText.includes('already exists')) {
+        throw new Error(`Expected duplicate error for UTILS, got '${dupErrText}'`)
+      }
+      await cdp.sendKey('Escape', 'Escape', 27)
+      await cdp.waitFor(`!document.querySelector('[data-testid="new-folder-input"]')`, 4000, 'new folder input closed after dup check')
+
       // Open context menu on 'utils' and create nested folder 'helpers'
       await cdp.evalJs(`(() => {
         const el = document.querySelector('[data-testid="explorer-folder-utils"]');
@@ -307,20 +354,31 @@ async function runTests() {
         'nested utils/helpers folder rendered',
       )
 
-      // Organize Main.c inside utils/helpers via file context menu and verify it still compiles & runs
+      // Organize Main.c inside utils/helpers via Cut & Paste context menu and verify it still compiles & runs
       await cdp.evalJs(`(() => {
-        const row = document.querySelector('[data-testid="explorer-file-demo-c"]').closest('div');
+        const row = document.querySelector('[data-testid="explorer-file-' + ${JSON.stringify(mainCId)} + '"]').closest('div');
         const r = row.getBoundingClientRect();
         row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 8 }));
       })()`)
       await cdp.waitFor(
-        `Boolean(document.querySelector('[data-testid="context-menu-move-utils__helpers"]'))`,
+        `Boolean(document.querySelector('[data-testid="context-menu-cut"]'))`,
         4000,
-        'Move to utils/helpers context option',
+        'Cut context option',
       )
-      await cdp.evalJs(`document.querySelector('[data-testid="context-menu-move-utils__helpers"]').click()`)
+      await cdp.evalJs(`document.querySelector('[data-testid="context-menu-cut"]').click()`)
+      await cdp.evalJs(`(() => {
+        const el = document.querySelector('[data-testid="explorer-folder-utils__helpers"]');
+        const r = el.getBoundingClientRect();
+        el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 8 }));
+      })()`)
+      await cdp.waitFor(
+        `Boolean(document.querySelector('[data-testid="context-menu-paste"]'))`,
+        4000,
+        'Paste context option on utils/helpers',
+      )
+      await cdp.evalJs(`document.querySelector('[data-testid="context-menu-paste"]').click()`)
       await delay(100)
-      const movedTitle = await cdp.evalJs(`document.querySelector('[data-testid="explorer-file-demo-c"]')?.getAttribute('title') || ''`)
+      const movedTitle = await cdp.evalJs(`document.querySelector('[data-testid="explorer-file-' + ${JSON.stringify(mainCId)} + '"]')?.getAttribute('title') || ''`)
       if (!movedTitle.includes('utils/helpers/Main.c')) {
         throw new Error(`Expected Main.c path to update to utils/helpers/Main.c, got '${movedTitle}'`)
       }
@@ -332,7 +390,7 @@ async function runTests() {
 
     await runCase('save_workspace_to_desktop_with_unsaved_edits_and_overwrite_guard', async () => {
       // Edit Main.c without saving first
-      await cdp.evalJs(`document.querySelector('[data-testid="explorer-file-demo-c"]').click()`)
+      await cdp.evalJs(`document.querySelector('[data-testid="explorer-file-' + ${JSON.stringify(mainCId)} + '"]').click()`)
       await delay(80)
       await selectLanguage(cdp, 'c')
       await replaceMonacoContent(cdp, editedCSrc1)
@@ -378,11 +436,8 @@ async function runTests() {
       // Verify all folders & files exist on Desktop
       for (const rel of [
         'utils/helpers/Main.c',
-        'src/cpp/Main.cpp',
-        'src/java/Main.java',
-        'src/error-examples/undeclared_var.c',
-        'src/error-examples/type_mismatch.cpp',
-        'src/error-examples/SyntaxError.java',
+        'Main.cpp',
+        'Main.java',
       ]) {
         const full = path.join(savedDesktopProjectDir, ...rel.split('/'))
         if (!fs.existsSync(full)) {
@@ -469,7 +524,7 @@ async function runTests() {
     )
 
     await runCase('workspace_persists_folders_files_and_runs_after_restart', async () => {
-      await cdp.evalJs(`document.querySelector('[data-testid="explorer-file-demo-c"]').click()`)
+      await cdp.evalJs(`document.querySelector('[data-testid="explorer-file-' + ${JSON.stringify(mainCId)} + '"]').click()`)
       await delay(100)
       await cdp.evalJs(`document.querySelector('button[aria-label="Run compiler"]').click()`)
       await cdp.waitFor(
