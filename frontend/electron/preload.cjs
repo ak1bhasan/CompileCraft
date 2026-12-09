@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld('compilecraft', {
     createFolder: (payload) => ipcRenderer.invoke('compilecraft:workspace:create-folder', payload),
     renameFile: (payload) => ipcRenderer.invoke('compilecraft:workspace:rename-file', payload),
     moveFile: (payload) => ipcRenderer.invoke('compilecraft:workspace:move-file', payload),
+    deleteFile: (payload) => ipcRenderer.invoke('compilecraft:workspace:delete-file', payload),
     persistUiState: (payload) =>
       ipcRenderer.invoke('compilecraft:workspace:persist-ui-state', payload),
     loadPersisted: () => ipcRenderer.invoke('compilecraft:workspace:load-persisted'),

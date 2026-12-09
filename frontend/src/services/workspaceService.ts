@@ -41,6 +41,11 @@ export interface WorkspaceBridge {
     activeFilePath?: string | null
     openFilePaths?: string[]
   }) => Promise<WorkspacePathMutationResult>
+  deleteFile: (payload: {
+    path: string
+    activeFilePath?: string | null
+    openFilePaths?: string[]
+  }) => Promise<WorkspacePathMutationResult>
   persistUiState: (payload: {
     activeFilePath?: string | null
     openFilePaths?: string[]
@@ -163,6 +168,18 @@ export async function moveWorkspaceFileOnDisk(payload: {
     return { ok: true }
   }
   return bridge.moveFile(payload)
+}
+
+export async function deleteWorkspaceFileOnDisk(payload: {
+  path: string
+  activeFilePath?: string | null
+  openFilePaths?: string[]
+}): Promise<WorkspacePathMutationResult> {
+  const bridge = getWorkspaceBridge()
+  if (!bridge) {
+    return { ok: true }
+  }
+  return bridge.deleteFile(payload)
 }
 
 export async function persistWorkspaceUiState(payload: {

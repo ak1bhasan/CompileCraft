@@ -113,11 +113,41 @@ class CdpClient {
 }
 
 async function launchElectron() {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-e2e-rename-'))
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-e2e-rename-'))
+  const userDataDir = path.join(tempRoot, 'user-data')
+  const sampleDir = path.join(tempRoot, 'sample-ws')
+  const dialogResponseFile = path.join(tempRoot, 'dialog-response.json')
+  fs.mkdirSync(userDataDir, { recursive: true })
+  fs.mkdirSync(path.join(sampleDir, 'src', 'c'), { recursive: true })
+  fs.mkdirSync(path.join(sampleDir, 'src', 'cpp'), { recursive: true })
+  fs.mkdirSync(path.join(sampleDir, 'src', 'java'), { recursive: true })
+  fs.mkdirSync(path.join(sampleDir, 'src', 'error-examples'), { recursive: true })
+  fs.writeFileSync(
+    path.join(sampleDir, 'src', 'c', 'Main.c'),
+    '#include <stdio.h>\nint main() { printf("C OK\\n"); return 0; }\n',
+    'utf8',
+  )
+  fs.writeFileSync(
+    path.join(sampleDir, 'src', 'cpp', 'Main.cpp'),
+    '#include <iostream>\nint main() { std::cout << "CPP OK" << std::endl; return 0; }\n',
+    'utf8',
+  )
+  fs.writeFileSync(
+    path.join(sampleDir, 'src', 'java', 'Main.java'),
+    'public class Main { public static void main(String[] args) { System.out.println("JAVA OK"); } }\n',
+    'utf8',
+  )
+  fs.writeFileSync(
+    path.join(sampleDir, 'src', 'error-examples', 'undeclared_var.c'),
+    'int main() { return 0; }\n',
+    'utf8',
+  )
+  fs.writeFileSync(dialogResponseFile, JSON.stringify({ openFolderPath: sampleDir }), 'utf8')
   const env = {
     ...process.env,
     COMPILECRAFT_CLI_PATH: path.join(repoDir, 'bin', process.platform === 'win32' ? 'compilecraft.exe' : 'compilecraft'),
     COMPILECRAFT_USER_DATA_DIR: userDataDir,
+    COMPILECRAFT_E2E_DIALOG_RESPONSE_FILE: dialogResponseFile,
   }
   delete env.ELECTRON_RUN_AS_NODE
   const child = spawn(electronBin, [frontendDir, '--remote-debugging-port=0', '--no-sandbox'], {
@@ -142,7 +172,7 @@ async function launchElectron() {
   }
   const cdp = new CdpClient(target.webSocketDebuggerUrl)
   await cdp.connect()
-  return { child, cdp, userDataDir }
+  return { child, cdp, userDataDir: tempRoot }
 }
 
 async function selectLanguage(cdp, language) {
@@ -187,9 +217,17 @@ async function runTests() {
 
   try {
     await cdp.waitFor(
+      `Boolean(document.querySelector('[data-testid="explorer-empty-state"]') && document.querySelector('[data-testid="editor-empty-state"]'))`,
+      15000,
+      'IDE blank boot',
+    )
+    await cdp.evalJs(`document.querySelector('[data-testid="explorer-file-menu-btn"]').click()`)
+    await cdp.waitFor(`Boolean(document.querySelector('[data-testid="file-menu-open-folder"]'))`, 4000, 'file menu')
+    await cdp.evalJs(`document.querySelector('[data-testid="file-menu-open-folder"]').click()`)
+    await cdp.waitFor(
       `Boolean(document.querySelector('[data-testid="explorer-file-demo-c"]') && document.querySelector('.monaco-editor [role="textbox"], .monaco-editor textarea'))`,
       15000,
-      'IDE boot',
+      'sample folder loaded',
     )
 
     await runCase('preserve_extension_during_inline_edit', async () => {

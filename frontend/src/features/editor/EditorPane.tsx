@@ -21,6 +21,7 @@ import {
   toMonacoModelOptions,
 } from './editorSettings'
 import { ensureMonacoSetup, getMonacoThemeName } from './monacoTheme'
+import WelcomeScreen from './WelcomeScreen'
 
 export interface EditorJumpTarget {
   fileId: string
@@ -46,6 +47,9 @@ interface EditorPaneProps {
   jumpTarget?: EditorJumpTarget | null
   onChange: (value: string) => void
   onCursorChange: (position: CursorPosition) => void
+  onWelcomeNewFile?: () => void
+  onWelcomeOpenFile?: () => void
+  onWelcomeOpenFolder?: () => void
 }
 
 const BASE_EDITOR_OPTIONS: editor.IStandaloneEditorConstructionOptions = {
@@ -72,6 +76,9 @@ const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
       jumpTarget = null,
       onChange,
       onCursorChange,
+      onWelcomeNewFile,
+      onWelcomeOpenFile,
+      onWelcomeOpenFolder,
     },
     ref,
   ) {
@@ -316,12 +323,11 @@ const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
 
     if (!fileId || !language) {
       return (
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 bg-[var(--cc-editor-bg)] px-6 text-center">
-          <p className="text-sm font-medium text-[var(--cc-text)]">No file open</p>
-          <p className="max-w-sm text-xs leading-relaxed text-[var(--cc-text-muted)]">
-            Open an in-memory example from the Explorer to start editing.
-          </p>
-        </div>
+        <WelcomeScreen
+          onNewFile={onWelcomeNewFile}
+          onOpenFile={onWelcomeOpenFile}
+          onOpenFolder={onWelcomeOpenFolder}
+        />
       )
     }
 

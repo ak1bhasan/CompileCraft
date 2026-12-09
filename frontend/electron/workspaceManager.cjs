@@ -540,6 +540,48 @@ function createWorkspaceHandlers({ app, BrowserWindow, dialog, ipcMain, getMainW
     }
   }
 
+  async function handleDeleteFile(event, payload) {
+    const senderId = event?.sender?.id ?? 0
+    try {
+      const root = activeWorkspaceRootBySender.get(senderId)
+      if (!root) {
+        return { ok: true }
+      }
+      const normPath = normalizeRelativePath(payload?.path)
+      if (!normPath) {
+        return { ok: false, error: 'Invalid file path.' }
+      }
+      const target = resolveInsideRoot(root, normPath)
+      if (!target) {
+        return { ok: false, error: 'File path escapes workspace root.' }
+      }
+
+      const stat = await fs.promises.stat(target).catch(() => null)
+      if (stat && stat.isFile()) {
+        await fs.promises.unlink(target)
+      }
+
+      const meta = (await readPersistedMeta()) || { workspaceRoot: root, fileIdsByPath: {} }
+      if (meta.fileIdsByPath) {
+        delete meta.fileIdsByPath[normPath]
+      }
+      if (payload && typeof payload === 'object') {
+        if (payload.activeFilePath === null) {
+          meta.activeFilePath = null
+        } else if (typeof payload.activeFilePath === 'string') {
+          meta.activeFilePath = normalizeRelativePath(payload.activeFilePath)
+        }
+        if (Array.isArray(payload.openFilePaths)) {
+          meta.openFilePaths = payload.openFilePaths.map(normalizeRelativePath).filter(Boolean)
+        }
+      }
+      await writePersistedMeta(meta)
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, error: formatFsError(err, 'Failed to delete file on disk.') }
+    }
+  }
+
   async function handlePersistUiState(event, payload) {
     const senderId = event?.sender?.id ?? 0
     try {
@@ -1107,6 +1149,7 @@ function createWorkspaceHandlers({ app, BrowserWindow, dialog, ipcMain, getMainW
     ipcMain.handle('compilecraft:workspace:create-folder', handleCreateFolder)
     ipcMain.handle('compilecraft:workspace:rename-file', handleRenameFile)
     ipcMain.handle('compilecraft:workspace:move-file', handleMoveFile)
+    ipcMain.handle('compilecraft:workspace:delete-file', handleDeleteFile)
     ipcMain.handle('compilecraft:workspace:persist-ui-state', handlePersistUiState)
     ipcMain.handle('compilecraft:workspace:load-persisted', handleLoadPersisted)
     ipcMain.handle('compilecraft:workspace:open-file', handleOpenFile)

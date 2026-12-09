@@ -1,5 +1,6 @@
-import { FolderDown, FolderGit2, Keyboard, Loader2, Play, Settings, Square } from 'lucide-react'
+import { FolderDown, Keyboard, Loader2, Play, Settings, Square } from 'lucide-react'
 import { useState } from 'react'
+import compilecraftLogo from '../../assets/compilecraft-logo.png'
 import EditorSettingsMenu from '../../features/editor/EditorSettingsMenu'
 import KeyboardShortcutsMenu from '../../features/editor/KeyboardShortcutsMenu'
 import {
@@ -51,9 +52,12 @@ export default function TopBar({
   return (
     <header className="relative flex h-11 shrink-0 items-center gap-3 border-b border-[var(--cc-border)] bg-[var(--cc-surface)] px-3">
       <div className="flex min-w-0 items-center gap-2">
-        <div className="flex h-7 w-7 items-center justify-center rounded-md bg-[var(--cc-primary)]/20 text-[var(--cc-primary)]">
-          <FolderGit2 size={15} strokeWidth={2} />
-        </div>
+        <img
+          src={compilecraftLogo}
+          alt="CompileCraft logo"
+          data-testid="topbar-logo"
+          className="h-7 w-7 shrink-0 object-contain"
+        />
         <div className="min-w-0 leading-tight">
           <p className="truncate text-sm font-semibold tracking-wide text-[var(--cc-text)]">
             CompileCraft

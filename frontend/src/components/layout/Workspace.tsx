@@ -59,6 +59,9 @@ interface WorkspaceProps {
   onStop: () => void
   onJumpToLine: (line: number, column?: number) => void
   onJumpToProblem: (fileId: string, line: number, column?: number) => void
+  onWelcomeNewFile?: () => void
+  onWelcomeOpenFile?: () => void
+  onWelcomeOpenFolder?: () => void
 }
 
 export default function Workspace({
@@ -98,6 +101,9 @@ export default function Workspace({
   onStop,
   onJumpToLine,
   onJumpToProblem,
+  onWelcomeNewFile,
+  onWelcomeOpenFile,
+  onWelcomeOpenFolder,
 }: WorkspaceProps) {
   const [resizingResults, setResizingResults] = useState(false)
   const language: LanguageId | null = activeDocument ? selectedLanguage : null
@@ -158,6 +164,9 @@ export default function Workspace({
             jumpTarget={jumpTarget}
             onChange={onEditorChange}
             onCursorChange={onCursorChange}
+            onWelcomeNewFile={onWelcomeNewFile}
+            onWelcomeOpenFile={onWelcomeOpenFile}
+            onWelcomeOpenFolder={onWelcomeOpenFolder}
           />
         </section>
 

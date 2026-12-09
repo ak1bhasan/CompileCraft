@@ -1,7 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
 import {
-  EXAMPLE_FILES,
-  PROJECT_NAME,
   getExampleFile,
   getExampleFileForLanguage,
 } from '../../data/examples'
@@ -60,34 +58,17 @@ function collectAncestorFolders(pathList: ReadonlyArray<string>): string[] {
   return result
 }
 
-function buildInitialDocuments(): Record<string, WorkspaceDocument> {
-  const entries: [string, WorkspaceDocument][] = []
-  for (const file of EXAMPLE_FILES) {
-    const document = createDocumentFromExample(file.id)
-    if (document) {
-      entries.push([document.id, document])
-    }
-  }
-  return Object.fromEntries(entries)
-}
-
-function buildInitialFolders(): string[] {
-  return collectAncestorFolders(
-    EXAMPLE_FILES.map((file) => parentFolderOf(file.path)),
-  )
-}
-
 export function isDocumentDirty(document: WorkspaceDocument): boolean {
   return document.content !== document.baseline
 }
 
 export function useWorkspace() {
-  const [documents, setDocuments] = useState(buildInitialDocuments)
-  const [folders, setFolders] = useState<string[]>(buildInitialFolders)
-  const [openTabIds, setOpenTabIds] = useState<string[]>([EXAMPLE_FILES[0].id])
-  const [activeTabId, setActiveTabId] = useState<string | null>(EXAMPLE_FILES[0].id)
+  const [documents, setDocuments] = useState<Record<string, WorkspaceDocument>>({})
+  const [folders, setFolders] = useState<string[]>([])
+  const [openTabIds, setOpenTabIds] = useState<string[]>([])
+  const [activeTabId, setActiveTabId] = useState<string | null>(null)
   const [diskRoot, setDiskRoot] = useState<string | null>(null)
-  const [workspaceName, setWorkspaceName] = useState<string>(PROJECT_NAME)
+  const [workspaceName, setWorkspaceName] = useState<string>('No Folder Open')
 
   const activeDocument = activeTabId ? (documents[activeTabId] ?? null) : null
 
@@ -283,6 +264,7 @@ export function useWorkspace() {
             ...doc,
             content: savedContent,
             baseline: savedContent,
+            isUntitled: false,
           }
         }
         return next
@@ -429,6 +411,68 @@ export function useWorkspace() {
     },
     [documents],
   )
+
+  const createCopiedFile = useCallback(
+    (payload: {
+      name: string
+      path: string
+      language: LanguageId
+      content: string
+    }): WorkspaceDocument => {
+      const normPath = normalizeRelativePath(payload.path) || payload.name
+      let nextId = `copy_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
+      while (documents[nextId]) {
+        nextId = `copy_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
+      }
+
+      const newDoc: WorkspaceDocument = {
+        id: nextId,
+        name: payload.name,
+        path: normPath,
+        language: payload.language,
+        content: payload.content,
+        baseline: payload.content,
+        viewState: null,
+        isUntitled: false,
+      }
+
+      const folderPart = parentFolderOf(normPath)
+      setDocuments((previous) => ({ ...previous, [nextId]: newDoc }))
+      if (folderPart) {
+        setFolders((previous) => collectAncestorFolders([...previous, folderPart]))
+      }
+      return newDoc
+    },
+    [documents],
+  )
+
+  const deleteDocument = useCallback((fileId: string) => {
+    setDocuments((previous) => {
+      if (!previous[fileId]) {
+        return previous
+      }
+      const next = { ...previous }
+      delete next[fileId]
+      return next
+    })
+    setOpenTabIds((previous) => {
+      const index = previous.indexOf(fileId)
+      if (index === -1) {
+        return previous
+      }
+      const nextTabs = previous.filter((id) => id !== fileId)
+      setActiveTabId((current) => {
+        if (current !== fileId) {
+          return current
+        }
+        if (nextTabs.length === 0) {
+          return null
+        }
+        return nextTabs[Math.min(index, nextTabs.length - 1)]
+      })
+      return nextTabs
+    })
+  }, [])
 
   const openExternalDocument = useCallback(
     (payload: {
@@ -594,6 +638,8 @@ export function useWorkspace() {
     loadDiskWorkspace,
     createNewFile,
     createNamedFile,
+    createCopiedFile,
+    deleteDocument,
     openExternalDocument,
     updateDocumentAfterSaveAs,
     closeFolder,

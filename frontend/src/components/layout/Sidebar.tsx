@@ -32,6 +32,8 @@ interface SidebarProps {
   ) => void | Promise<boolean | void>
   onCreateFolder?: (parentPath: string, folderName: string) => void | Promise<boolean | void>
   onMoveFile?: (fileId: string, targetFolderPath: string) => void | Promise<boolean | void>
+  onCopyPasteFile?: (sourceFileId: string, targetFolderPath: string) => void | Promise<boolean | void>
+  onDeleteFile?: (fileId: string) => void
   onNewFile: () => void
   onNewWindow: () => void
   onOpenFile: () => void
@@ -65,6 +67,8 @@ export default function Sidebar({
   onCreateFile,
   onCreateFolder,
   onMoveFile,
+  onCopyPasteFile,
+  onDeleteFile,
   onNewFile,
   onNewWindow,
   onOpenFile,
@@ -172,6 +176,8 @@ export default function Sidebar({
             onCreateFile={onCreateFile}
             onCreateFolder={onCreateFolder}
             onMoveFile={onMoveFile}
+            onCopyPasteFile={onCopyPasteFile}
+            onDeleteFile={onDeleteFile}
           />
         </div>
       )}

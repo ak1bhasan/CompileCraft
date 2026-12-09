@@ -20,6 +20,10 @@ import {
   type PanelLayoutState,
 } from '../features/layout/panelLayout'
 import {
+  normalizeRelativePath,
+  resolveUniqueCopyName,
+} from '../features/files/fileRenameValidation'
+import {
   isDocumentDirty,
   useWorkspace,
 } from '../features/editor/useWorkspace'
@@ -35,6 +39,7 @@ import {
   closeCurrentWindow,
   closeFolderOnDisk,
   createWorkspaceFolderOnDisk,
+  deleteWorkspaceFileOnDisk,
   exitApplication,
   loadPersistedWorkspace,
   moveWorkspaceFileOnDisk,
@@ -67,6 +72,7 @@ import {
 type PendingAction =
   | { type: 'close'; fileId: string }
   | { type: 'revert'; fileId: string }
+  | { type: 'delete'; fileId: string; fileName: string }
   | { type: 'close-window'; dirtyNames: string[] }
   | { type: 'exit-app'; dirtyNames: string[] }
   | null
@@ -660,6 +666,31 @@ export default function App() {
     [captureActiveViewState, workspace],
   )
 
+  const handleWelcomeNewFile = useCallback(() => {
+    captureActiveViewState()
+    const ext =
+      selectedLanguage === 'cpp'
+        ? '.cpp'
+        : selectedLanguage === 'java'
+          ? '.java'
+          : '.c'
+    const basePrefix = selectedLanguage === 'java' ? 'Untitled' : 'untitled'
+    const existingNames = new Set(
+      Object.values(workspace.documents).map((doc) => doc.name.toLowerCase()),
+    )
+    let index = 1
+    let candidateName = `${basePrefix}${ext}`
+    while (existingNames.has(candidateName.toLowerCase())) {
+      index += 1
+      candidateName = `${basePrefix}${index}${ext}`
+    }
+    workspace.createNamedFile({
+      name: candidateName,
+      path: candidateName,
+      language: selectedLanguage,
+    })
+  }, [captureActiveViewState, selectedLanguage, workspace])
+
   const handleNewWindow = useCallback(() => {
     void openNewWindow().then((res) => {
       if (!res.ok && res.error) {
@@ -958,6 +989,67 @@ export default function App() {
     [activeDocument?.path, showToast, workspace],
   )
 
+  const handleCopyPasteFile = useCallback(
+    async (sourceFileId: string, targetFolderPath: string) => {
+      const sourceDoc = workspace.documents[sourceFileId]
+      if (!sourceDoc) {
+        return false
+      }
+      const liveContent =
+        sourceFileId === workspace.activeTabId
+          ? (editorRef.current?.getValue() ?? sourceDoc.content)
+          : sourceDoc.content
+      const cleanTarget = normalizeRelativePath(targetFolderPath)
+      const nextName = resolveUniqueCopyName(
+        sourceDoc.name,
+        cleanTarget,
+        Object.values(workspace.documents),
+        workspace.folders,
+      )
+      const nextPath = cleanTarget ? `${cleanTarget}/${nextName}` : nextName
+
+      if (workspace.diskRoot) {
+        const res = await saveWorkspaceFile({
+          path: nextPath,
+          content: liveContent,
+          activeFilePath: activeDocument?.path ?? null,
+          openFilePaths: workspace.openTabs.map((doc) => doc.path),
+        })
+        if (!res.ok) {
+          showToast('error', res.error || `Failed to paste ${nextName}.`)
+          return false
+        }
+      }
+
+      const created = workspace.createCopiedFile({
+        name: nextName,
+        path: nextPath,
+        language: sourceDoc.language,
+        content: liveContent,
+      })
+
+      if (workspace.diskRoot) {
+        void persistWorkspaceUiState({
+          fileIdsByPath: { [nextPath]: created.id },
+        })
+      }
+      showToast('success', `Pasted ${nextName}`)
+      return true
+    },
+    [activeDocument?.path, showToast, workspace],
+  )
+
+  const handleRequestDeleteFile = useCallback(
+    (fileId: string) => {
+      const doc = workspace.documents[fileId]
+      if (!doc) {
+        return
+      }
+      setPendingAction({ type: 'delete', fileId: doc.id, fileName: doc.name })
+    },
+    [workspace.documents],
+  )
+
   const requestRevert = () => {
     if (!activeDocument || !activeDirty) {
       return
@@ -1195,6 +1287,58 @@ export default function App() {
       return
     }
 
+    if (action.type === 'delete') {
+      const doc = workspace.documents[action.fileId]
+      if (!doc) {
+        return
+      }
+      const remainingOpenTabs = workspace.openTabs.filter((tab) => tab.id !== doc.id)
+      const deletedIdx = workspace.openTabIds.indexOf(doc.id)
+      const nextActiveDoc =
+        workspace.activeTabId === doc.id
+          ? remainingOpenTabs[Math.min(Math.max(deletedIdx, 0), remainingOpenTabs.length - 1)] ??
+            null
+          : activeDocument
+
+      if (workspace.diskRoot && !doc.externalPath) {
+        const res = await deleteWorkspaceFileOnDisk({
+          path: doc.path,
+          activeFilePath: nextActiveDoc?.path ?? null,
+          openFilePaths: remainingOpenTabs.map((tab) => tab.path),
+        })
+        if (!res.ok) {
+          showToast('error', res.error || `Failed to delete ${doc.name}.`)
+          return
+        }
+      }
+
+      if (runningFileId === doc.id) {
+        void stopExecution(activeRunIdRef.current)
+        activeRunIdRef.current = undefined
+        setRunningFileId(null)
+      }
+
+      setCompileResultsByFile((previous) => {
+        const next = { ...previous }
+        delete next[doc.id]
+        return next
+      })
+      setConsoleEntriesByFile((previous) => {
+        const next = { ...previous }
+        delete next[doc.id]
+        return next
+      })
+      setStdinClosedByFile((previous) => {
+        const next = { ...previous }
+        delete next[doc.id]
+        return next
+      })
+
+      workspace.deleteDocument(doc.id)
+      showToast('success', `Deleted ${doc.name}`)
+      return
+    }
+
     if (action.type === 'close-window') {
       const saved = await saveAllDirtyDocuments()
       if (!saved) {
@@ -1257,7 +1401,16 @@ export default function App() {
             confirmLabel: 'Save & Close',
             secondaryLabel: "Don't Save",
           }
-        : pendingAction?.type === 'exit-app'
+        : pendingAction?.type === 'delete'
+          ? {
+              title: `Delete "${pendingAction.fileName}"?`,
+              description: workspace.diskRoot
+                ? `Are you sure you want to permanently delete "${pendingAction.fileName}" from the workspace and close its tab if open?`
+                : `Are you sure you want to remove "${pendingAction.fileName}" from the workspace and close its tab if open?`,
+              confirmLabel: 'Delete',
+              secondaryLabel: undefined,
+            }
+          : pendingAction?.type === 'exit-app'
           ? {
               title: 'Save changes before exiting?',
               description: `You have unsaved changes in: ${pendingAction.dirtyNames.join(', ')}. Do you want to save them before exiting CompileCraft?`,
@@ -1275,7 +1428,7 @@ export default function App() {
 
   const statusText = useMemo(() => {
     if (!activeDocument) {
-      return 'No file open — choose an example in Explorer'
+      return 'Ready — use File → New File, Open File, or Open Folder'
     }
     if (isCompilingActive) {
       return `Compiling ${activeDocument.name} via bin/compilecraft.exe…`
@@ -1341,6 +1494,8 @@ export default function App() {
           onCreateFile={handleCreateFile}
           onCreateFolder={handleCreateFolder}
           onMoveFile={handleMoveFile}
+          onCopyPasteFile={handleCopyPasteFile}
+          onDeleteFile={handleRequestDeleteFile}
           onNewFile={handleNewFile}
           onNewWindow={handleNewWindow}
           onOpenFile={() => {
@@ -1385,6 +1540,13 @@ export default function App() {
           canRevert={activeDirty}
           onEditorChange={handleEditorChange}
           onCursorChange={setCursor}
+          onWelcomeNewFile={handleWelcomeNewFile}
+          onWelcomeOpenFile={() => {
+            void handleOpenFileFromDisk()
+          }}
+          onWelcomeOpenFolder={() => {
+            void handleOpenFolder()
+          }}
           resultsWidth={panelLayout.resultsWidth}
           onResultsWidthChange={(resultsWidth) =>
             updatePanelLayout({ resultsWidth })
