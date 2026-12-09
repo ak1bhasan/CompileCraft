@@ -1126,6 +1126,13 @@ const workspaceHandlers = createWorkspaceHandlers({
 
 function createMainWindow(options = {}) {
   const devUrl = process.env.COMPILECRAFT_DEV_URL
+  const distIconPath = path.join(APP_DIST_DIR, 'compilecraft-logo.png')
+  const publicIconPath = path.join(__dirname, '..', 'public', 'compilecraft-logo.png')
+  const windowIconPath = fs.existsSync(distIconPath)
+    ? distIconPath
+    : fs.existsSync(publicIconPath)
+      ? publicIconPath
+      : undefined
 
   const mainWindow = new BrowserWindow({
     width: 1440,
@@ -1137,6 +1144,7 @@ function createMainWindow(options = {}) {
     minHeight: 680,
     backgroundColor: '#0b0b12',
     title: 'CompileCraft',
+    ...(windowIconPath ? { icon: windowIconPath } : {}),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),

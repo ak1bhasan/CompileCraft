@@ -666,6 +666,31 @@ export default function App() {
     [captureActiveViewState, workspace],
   )
 
+  const handleWelcomeNewFile = useCallback(() => {
+    captureActiveViewState()
+    const ext =
+      selectedLanguage === 'cpp'
+        ? '.cpp'
+        : selectedLanguage === 'java'
+          ? '.java'
+          : '.c'
+    const basePrefix = selectedLanguage === 'java' ? 'Untitled' : 'untitled'
+    const existingNames = new Set(
+      Object.values(workspace.documents).map((doc) => doc.name.toLowerCase()),
+    )
+    let index = 1
+    let candidateName = `${basePrefix}${ext}`
+    while (existingNames.has(candidateName.toLowerCase())) {
+      index += 1
+      candidateName = `${basePrefix}${index}${ext}`
+    }
+    workspace.createNamedFile({
+      name: candidateName,
+      path: candidateName,
+      language: selectedLanguage,
+    })
+  }, [captureActiveViewState, selectedLanguage, workspace])
+
   const handleNewWindow = useCallback(() => {
     void openNewWindow().then((res) => {
       if (!res.ok && res.error) {
@@ -1515,6 +1540,13 @@ export default function App() {
           canRevert={activeDirty}
           onEditorChange={handleEditorChange}
           onCursorChange={setCursor}
+          onWelcomeNewFile={handleWelcomeNewFile}
+          onWelcomeOpenFile={() => {
+            void handleOpenFileFromDisk()
+          }}
+          onWelcomeOpenFolder={() => {
+            void handleOpenFolder()
+          }}
           resultsWidth={panelLayout.resultsWidth}
           onResultsWidthChange={(resultsWidth) =>
             updatePanelLayout({ resultsWidth })

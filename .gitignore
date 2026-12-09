@@ -67,6 +67,7 @@ tests/run_tests.log
 *.svg
 # Keep frontend public assets and README screenshots trackable (overrides global *.svg / *.png above)
 !/frontend/public/**
+!/frontend/src/assets/**
 !/assets/screenshots/**
 *.pdf.tmp
 
