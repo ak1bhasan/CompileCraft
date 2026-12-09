@@ -191,6 +191,17 @@ async function launchElectron() {
   return { child, cdp }
 }
 
+async function selectLanguage(cdp, language) {
+  await cdp.evalJs(`(() => {
+    const select = document.getElementById('language-selector');
+    if (!select) throw new Error('language-selector missing');
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+    setter.call(select, ${JSON.stringify(language)});
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`)
+  await delay(40)
+}
+
 async function openLanguageAndSetUnsavedSource(cdp, language, source) {
   await cdp.evalJs(`(() => {
     const select = document.getElementById('language-selector');
@@ -390,6 +401,7 @@ async function runTests() {
     await runCase('error_navigation_c_cpp_java_cross_file_highlight_and_focus', async () => {
       // 1) C error example: undeclared_var.c via DiagnosticsPanel (Errors)
       await openExplorerFile(cdp, 'invalid-c')
+      await selectLanguage(cdp, 'c')
       await cdp.evalJs(`document.querySelector('button[aria-label="Run compiler"]').click()`)
       await cdp.waitFor(
         `Boolean(document.querySelector('[data-testid="diagnostics-error-item-0"]'))`,
@@ -411,6 +423,11 @@ async function runTests() {
 
       // 2) C++ error example: type_mismatch.cpp via BottomPanel Problems
       await openExplorerFile(cdp, 'invalid-cpp')
+      const langAfterCppOpen = await cdp.evalJs(`document.getElementById('language-selector')?.value`)
+      if (langAfterCppOpen !== 'c') {
+        throw new Error(`Expected language-selector to stay 'c' after opening invalid-cpp, got ${langAfterCppOpen}`)
+      }
+      await selectLanguage(cdp, 'cpp')
       await cdp.evalJs(`document.querySelector('button[aria-label="Run compiler"]').click()`)
       await cdp.waitFor(
         `Boolean(document.querySelector('[data-testid="problems-error-item-0"]'))`,
@@ -426,6 +443,11 @@ async function runTests() {
 
       // 3) Java error example: SyntaxError.java, then switch away to demo-c, then cross-file click!
       await openExplorerFile(cdp, 'invalid-java')
+      const langAfterJavaOpen = await cdp.evalJs(`document.getElementById('language-selector')?.value`)
+      if (langAfterJavaOpen !== 'cpp') {
+        throw new Error(`Expected language-selector to stay 'cpp' after opening invalid-java, got ${langAfterJavaOpen}`)
+      }
+      await selectLanguage(cdp, 'java')
       await cdp.evalJs(`document.querySelector('button[aria-label="Run compiler"]').click()`)
       await cdp.waitFor(
         `Boolean(document.querySelector('[data-testid="diagnostics-error-item-0"]'))`,
@@ -433,13 +455,17 @@ async function runTests() {
         'Java error diagnostic item',
       )
 
-      // Switch tab to demo-c
+      // Switch tab to demo-c (language-selector must remain 'java')
       await openExplorerFile(cdp, 'demo-c')
       await cdp.waitFor(
-        `document.querySelector('#language-selector')?.value === 'c'`,
+        `document.querySelector('button[aria-label="Close Main.c"]')?.closest('div')?.className.includes('bg-[var(--cc-editor-bg)]')`,
         5000,
-        'Switched away to C file',
+        'Switched away to Main.c tab',
       )
+      const langAfterDemoCOpen = await cdp.evalJs(`document.getElementById('language-selector')?.value`)
+      if (langAfterDemoCOpen !== 'java') {
+        throw new Error(`Expected language-selector to remain 'java' after opening demo-c, got ${langAfterDemoCOpen}`)
+      }
       await cdp.evalJs(`document.getElementById('cc-bottom-tab-problems')?.click()`)
       await cdp.waitFor(
         `Array.from(document.querySelectorAll('[data-testid^="problems-error-item-"]')).some((b) => b.textContent.includes('SyntaxError.java'))`,
@@ -451,10 +477,14 @@ async function runTests() {
         btn.click();
       })()`)
       await cdp.waitFor(
-        `document.querySelector('#language-selector')?.value === 'java' && Boolean(document.querySelector('.monaco-editor .cc-editor-error-line'))`,
+        `document.querySelector('button[aria-label="Close SyntaxError.java"]')?.closest('div')?.className.includes('bg-[var(--cc-editor-bg)]') && Boolean(document.querySelector('.monaco-editor .cc-editor-error-line'))`,
         5000,
         'Cross-file click switched to SyntaxError.java and highlighted line',
       )
+      const langAfterCrossJump = await cdp.evalJs(`document.getElementById('language-selector')?.value`)
+      if (langAfterCrossJump !== 'java') {
+        throw new Error(`Expected language-selector to remain 'java' after cross-file jump, got ${langAfterCrossJump}`)
+      }
       const javaFocused = await cdp.evalJs(`Boolean(document.activeElement?.closest('.monaco-editor'))`)
       if (!javaFocused) throw new Error('Editor was not focused after cross-file jump to Java')
     })

@@ -26,6 +26,7 @@ interface WorkspaceProps {
   tabs: WorkspaceDocument[]
   activeTabId: string | null
   activeDocument: WorkspaceDocument | null
+  selectedLanguage: LanguageId
   editorRef: Ref<EditorPaneHandle>
   editorSettings: EditorSettings
   jumpTarget: EditorJumpTarget | null
@@ -66,6 +67,7 @@ export default function Workspace({
   tabs,
   activeTabId,
   activeDocument,
+  selectedLanguage,
   editorRef,
   editorSettings,
   jumpTarget,
@@ -102,7 +104,7 @@ export default function Workspace({
   onJumpToProblem,
 }: WorkspaceProps) {
   const [resizingResults, setResizingResults] = useState(false)
-  const language: LanguageId | null = activeDocument?.language ?? null
+  const language: LanguageId | null = activeDocument ? selectedLanguage : null
   const viewState: EditorViewState | null = activeDocument?.viewState ?? null
 
   useEffect(() => {

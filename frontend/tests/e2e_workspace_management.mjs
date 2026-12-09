@@ -171,6 +171,17 @@ async function replaceMonacoContent(cdp, source) {
   await delay(80)
 }
 
+async function selectLanguage(cdp, language) {
+  await cdp.evalJs(`(() => {
+    const select = document.getElementById('language-selector');
+    if (!select) throw new Error('language-selector missing');
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+    setter.call(select, ${JSON.stringify(language)});
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`)
+  await delay(40)
+}
+
 async function runTests() {
   const tempHarnessDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-m18-e2e-'))
   const userDataDir = path.join(tempHarnessDir, 'user-data')
@@ -212,13 +223,20 @@ async function runTests() {
         throw new Error(`Unexpected default filenames: ${JSON.stringify(names)}`)
       }
 
-      for (const [id, expectedOut] of [
-        ['demo-c', 'Large sum = 18'],
-        ['demo-cpp', 'Total = 28'],
-        ['demo-java', 'Result = 22'],
+      for (const [id, lang, expectedOut] of [
+        ['demo-c', 'c', 'Large sum = 18'],
+        ['demo-cpp', 'cpp', 'Total = 28'],
+        ['demo-java', 'java', 'Result = 22'],
       ]) {
         await cdp.evalJs(`document.querySelector('[data-testid="explorer-file-${id}"]').click()`)
         await delay(80)
+        if (id === 'demo-cpp') {
+          const currentLang = await cdp.evalJs(`document.getElementById('language-selector')?.value`)
+          if (currentLang !== 'c') {
+            throw new Error(`Expected language-selector to stay 'c' after clicking ${id}, got ${currentLang}`)
+          }
+        }
+        await selectLanguage(cdp, lang)
         await cdp.evalJs(`document.querySelector('button[aria-label="Run compiler"]').click()`)
         await cdp.waitFor(
           `document.querySelector('[data-testid="program-output-stdout"]')?.textContent?.includes(${JSON.stringify(expectedOut)})`,
@@ -316,6 +334,7 @@ async function runTests() {
       // Edit Main.c without saving first
       await cdp.evalJs(`document.querySelector('[data-testid="explorer-file-demo-c"]').click()`)
       await delay(80)
+      await selectLanguage(cdp, 'c')
       await replaceMonacoContent(cdp, editedCSrc1)
 
       // Trigger Save Workspace As... via Save button on unsaved in-memory workspace!
