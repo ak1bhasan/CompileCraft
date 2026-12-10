@@ -1,4 +1,4 @@
-Lexical Error at line 1: Unsupported language feature: Preprocessing directive
+Lexical Error at line 1: Malformed #include directive
 Line 2: KW_INT 'int'
 Line 2: IDENTIFIER 'main'
 Line 2: LPAREN '('

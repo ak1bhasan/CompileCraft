@@ -85,3 +85,6 @@ TOKEN_DEF(SEMICOLON,       318, "SEMICOLON")
 TOKEN_DEF(COMMA,           319, "COMMA")
 TOKEN_DEF(COLON,           320, "COLON")
 
+/* Preprocessor Include Directive (M19 — C++ standard headers) */
+TOKEN_DEF(PP_INCLUDE,      321, "PP_INCLUDE")
+

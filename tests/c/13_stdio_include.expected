@@ -1,3 +1,5 @@
+Line 1: PP_INCLUDE '#include <stdio.h>'
+Line 2: PP_INCLUDE '#include <stdio.h> // accepted standard I/O header'
 Line 3: KW_INT 'int'
 Line 3: IDENTIFIER 'main'
 Line 3: LPAREN '('

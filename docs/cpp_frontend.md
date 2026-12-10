@@ -13,7 +13,7 @@ Optional: `--tokens`, `--ast`, or `--symtab` skips TAC/execution; `--run` compil
 
 ## Supported procedural subset
 
-- Preprocessor directives: `#include <iostream>` and `#include <string>` at line start (optional trailing whitespace/`//` comment)
+- Preprocessor directives: `#include <iostream>`, `#include <string>`, `#include <vector>`, `#include <algorithm>`, `#include <cmath>`, and `#include <bits/stdc++.h>` at line start before `main` (tokenized as `PP_INCLUDE`, optional trailing whitespace/`//` comment)
 - Namespace directive: optional `using namespace std;`
 - Types: `int`, `float`, `bool`, `string` / `std::string`
 - Literals: integers, floats, `true`, `false`, `STRING_LITERAL`
@@ -71,5 +71,5 @@ CompileCraft uses a unified simplified scope model across its bounded C, C++, an
 - Pointers, references, operator overloading, exceptions, `std::cerr`
 - `boolalpha`, `std::getline`, `char` / `double` / arrays / structs
 - Compound assignment (`+=` …)
-- Other preprocessor directives (`#define`, `#include <vector>`, etc. rejected with `Lexical Error`)
+- Unsupported headers (`#include <thread>`, etc. rejected with `Syntax Error`), malformed `#include` directives (rejected with `Lexical Error`), and `#define` / other directives (rejected with `Lexical Error`)
 - Full ISO C++

@@ -1,0 +1,5 @@
+label = "ok"
+n = 3
+print label
+print ":"
+println n

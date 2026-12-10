@@ -13,7 +13,7 @@ Optional: `--tokens`, `--ast`, or `--symtab` skips TAC/execution; `--run` compil
 
 ## Supported subset
 
-- Preprocessor directives: `#include <stdio.h>` at line start (optional trailing whitespace/`//` comment)
+- Preprocessor directives: `#include <stdio.h>`, `#include <stdlib.h>`, `#include <string.h>`, `#include <math.h>`, and `#include <stdbool.h>` at line start before `main` (tokenized as `PP_INCLUDE`, optional trailing whitespace/`//` comment)
 - Types: `int`, `float`, `_Bool` / `bool`, plus fixed-size `char name[N];` string buffers (`N >= 2` for writable input)
 - Literals: decimal integers, decimal floats, `true`, `false`, plus `STRING_LITERAL` inside `printf` / `scanf`
 - `void` only in `int main(void)` / `int main()`
@@ -79,5 +79,5 @@ The shared analyzer emits distinct diagnostics for these paths (`Type mismatch: 
 - User-defined functions or calls other than `printf(...)` and `scanf(...)`
 - `break` / `continue` / `switch` / `goto`
 - Compound assignment (`+=` …)
-- Other preprocessor directives (`#define`, `#include <stdlib.h>`, etc. rejected with `Lexical Error`)
+- Unsupported headers (`#include <pthread.h>`, etc. rejected with `Syntax Error`), malformed `#include` directives (rejected with `Lexical Error`), and `#define` / other directives (rejected with `Lexical Error`)
 - String/character arithmetic or assigning string literals to numeric/boolean variables (rejected by semantic analysis)

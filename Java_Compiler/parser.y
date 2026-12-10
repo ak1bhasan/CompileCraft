@@ -165,6 +165,29 @@ static AstNode *java_lower_for(AstNode *init, AstNode *cond, AstNode *update,
 
 
 
+static int java_is_supported_single_import(const char *pkg, const char *sub, const char *cls) {
+    if (!pkg || !sub || !cls) {
+        return 0;
+    }
+    if (strcmp(pkg, "java") == 0 && strcmp(sub, "util") == 0 && strcmp(cls, "Scanner") == 0) {
+        return 1;
+    }
+    if (strcmp(pkg, "java") == 0 && strcmp(sub, "lang") == 0 &&
+        (strcmp(cls, "System") == 0 || strcmp(cls, "String") == 0)) {
+        return 1;
+    }
+    return 0;
+}
+
+static int java_is_supported_wildcard_import(const char *pkg, const char *sub) {
+    if (!pkg || !sub || strcmp(pkg, "java") != 0) {
+        return 0;
+    }
+    return strcmp(sub, "util") == 0 ||
+           strcmp(sub, "io") == 0 ||
+           strcmp(sub, "lang") == 0;
+}
+
 %}
 
 %code requires {
@@ -309,11 +332,9 @@ import_stmt:
     IDENTIFIER IDENTIFIER DOT IDENTIFIER DOT IDENTIFIER SEMICOLON
     {
         if (!$1 || strcmp($1, "import") != 0 ||
-            !$2 || strcmp($2, "java") != 0 ||
-            !$4 || strcmp($4, "util") != 0 ||
-            !$6 || strcmp($6, "Scanner") != 0) {
+            !java_is_supported_single_import($2, $4, $6)) {
             fprintf(stderr,
-                    "Syntax Error at line %d: Unsupported import '%s %s.%s.%s;' (only 'import java.util.Scanner;' or 'import java.util.*;' is supported)\n",
+                    "Syntax Error at line %d: Unsupported Java import '%s %s.%s.%s;' (supported: java.util.Scanner, java.util.*, java.io.*, java.lang.*)\n",
                     @1.first_line, $1 ? $1 : "", $2 ? $2 : "", $4 ? $4 : "", $6 ? $6 : "");
             syntax_error_count++;
         }
@@ -326,10 +347,9 @@ import_stmt:
   | IDENTIFIER IDENTIFIER DOT IDENTIFIER DOT STAR SEMICOLON
     {
         if (!$1 || strcmp($1, "import") != 0 ||
-            !$2 || strcmp($2, "java") != 0 ||
-            !$4 || strcmp($4, "util") != 0) {
+            !java_is_supported_wildcard_import($2, $4)) {
             fprintf(stderr,
-                    "Syntax Error at line %d: Unsupported import '%s %s.%s.*;' (only 'import java.util.*;' is supported)\n",
+                    "Syntax Error at line %d: Unsupported Java import '%s %s.%s.*;' (supported: java.util.*, java.io.*, java.lang.*)\n",
                     @1.first_line, $1 ? $1 : "", $2 ? $2 : "", $4 ? $4 : "");
             syntax_error_count++;
         }
