@@ -209,9 +209,20 @@ async function launchElectron() {
     COMPILECRAFT_E2E_DIALOG_RESPONSE_FILE: dialogResponseFile,
   }
   delete env.ELECTRON_RUN_AS_NODE
-  const child = spawn(electronBin, [frontendDir, '--remote-debugging-port=0', '--no-sandbox'], {
-    cwd: repoDir, shell: false, windowsHide: true, env, stdio: ['ignore', 'pipe', 'pipe'],
-  })
+  const child = spawn(
+    electronBin,
+    [
+      frontendDir,
+      '--remote-debugging-port=0',
+      '--no-sandbox',
+      '--disable-features=CalculateNativeWinOcclusion',
+      '--disable-background-timer-throttling',
+      '--disable-renderer-backgrounding',
+    ],
+    {
+      cwd: repoDir, shell: false, windowsHide: true, env, stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  )
   let port = null
   let err = ''
   await new Promise((resolve, reject) => {

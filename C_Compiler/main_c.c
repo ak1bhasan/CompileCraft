@@ -33,6 +33,7 @@ static void print_semantic_payload(int token) {
             break;
         case IDENTIFIER:
         case STRING_LITERAL:
+        case PP_INCLUDE:
             if (yylval.sval != NULL) {
                 printf(" sval=%s", yylval.sval);
             }
@@ -82,7 +83,8 @@ int main(int argc, char **argv) {
         fflush(stdout);
 
         /* Clean up heap-allocated token strings */
-        if ((token == IDENTIFIER || token == STRING_LITERAL) && yylval.sval != NULL) {
+        if ((token == IDENTIFIER || token == STRING_LITERAL || token == PP_INCLUDE) &&
+            yylval.sval != NULL) {
             free(yylval.sval);
             yylval.sval = NULL;
         }

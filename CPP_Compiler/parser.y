@@ -262,6 +262,18 @@ static int cpp_chain_cout_endl(AstList *chain, char *ns, int ns_line,
     return cpp_append_cout_newline(chain, op_line, op_column);
 }
 
+static int cpp_is_supported_header(const char *header) {
+    if (!header) {
+        return 0;
+    }
+    return strcmp(header, "iostream") == 0 ||
+           strcmp(header, "string") == 0 ||
+           strcmp(header, "vector") == 0 ||
+           strcmp(header, "algorithm") == 0 ||
+           strcmp(header, "cmath") == 0 ||
+           strcmp(header, "bits/stdc++.h") == 0;
+}
+
 %}
 
 %code requires {
@@ -356,6 +368,9 @@ static int cpp_chain_cout_endl(AstList *chain, char *ns, int ns_line,
 %token SEMICOLON       318
 %token COMMA           319
 %token COLON           320
+%token <sval> PP_INCLUDE 321
+
+%destructor { free($$); } PP_INCLUDE
 
 %type <node> program main_function statement var_decl_stmt assign_stmt
 %type <node> if_stmt while_stmt for_stmt block_stmt expr_stmt error_stmt
@@ -386,12 +401,12 @@ static int cpp_chain_cout_endl(AstList *chain, char *ns, int ns_line,
 %%
 
 program:
-    using_list main_function
+    preamble_list main_function
     {
         compilecraft_cpp_ast_root = $2;
         $$ = NULL;
     }
-  | using_list main_function error
+  | preamble_list main_function error
     {
         ast_free($2);
         compilecraft_cpp_ast_root = NULL;
@@ -400,22 +415,40 @@ program:
     }
   ;
 
-using_list:
+preamble_list:
     %empty
-  | using_list IDENTIFIER IDENTIFIER IDENTIFIER SEMICOLON
+  | preamble_list include_stmt
+  | preamble_list using_stmt
+  ;
+
+include_stmt:
+    PP_INCLUDE
     {
-        if (!$2 || !$3 || !$4 ||
-            strcmp($2, "using") != 0 ||
-            strcmp($3, "namespace") != 0 ||
-            strcmp($4, "std") != 0) {
+        if (!$1 || !cpp_is_supported_header($1)) {
             fprintf(stderr,
-                    "Syntax Error at line %d: Unsupported directive '%s %s %s;' (only 'using namespace std;' is supported)\n",
-                    @2.first_line, $2 ? $2 : "", $3 ? $3 : "", $4 ? $4 : "");
+                    "Syntax Error at line %d: Unsupported C++ header '<%s>'\n",
+                    @1.first_line, $1 ? $1 : "");
             syntax_error_count++;
         }
+        free($1);
+    }
+  ;
+
+using_stmt:
+    IDENTIFIER IDENTIFIER IDENTIFIER SEMICOLON
+    {
+        if (!$1 || !$2 || !$3 ||
+            strcmp($1, "using") != 0 ||
+            strcmp($2, "namespace") != 0 ||
+            strcmp($3, "std") != 0) {
+            fprintf(stderr,
+                    "Syntax Error at line %d: Unsupported directive '%s %s %s;' (only 'using namespace std;' is supported)\n",
+                    @1.first_line, $1 ? $1 : "", $2 ? $2 : "", $3 ? $3 : "");
+            syntax_error_count++;
+        }
+        free($1);
         free($2);
         free($3);
-        free($4);
     }
   ;
 

@@ -75,3 +75,6 @@ TOKEN_DEF(KW_FALSE,        307, "KW_FALSE")
 /* Address-of Operator (M16 — C scanf) */
 TOKEN_DEF(AMP,             308, "AMP")
 
+/* Preprocessor Include Directive (M19 — C standard headers) */
+TOKEN_DEF(PP_INCLUDE,      309, "PP_INCLUDE")
+

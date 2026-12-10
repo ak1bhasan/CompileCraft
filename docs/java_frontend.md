@@ -14,7 +14,7 @@ Optional: `--tokens`, `--ast`, or `--symtab` skips TAC/execution; `--run` compil
 ## Supported Java Subset
 
 ### Imports & Class / Main Wrapper
-- Optional `import java.util.Scanner;` or `import java.util.*;` (also implicitly available without import in this subset)
+- Optional `import java.util.Scanner;`, `import java.util.*;`, `import java.io.*;`, `import java.lang.*;`, `import java.lang.System;`, and `import java.lang.String;` before class declaration (unsupported imports rejected with `Syntax Error`; `Scanner` is also implicitly available without import in this subset)
 - `public class <Name> { public static void main(String[] args) { ... } }`
 - `class <Name> { public static void main(String[] args) { ... } }` (without `public`)
 - Also accepts `String args[]` parameter syntax.

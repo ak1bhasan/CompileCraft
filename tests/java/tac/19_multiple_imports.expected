@@ -1,0 +1,4 @@
+t1 = read_int token
+x = t1
+print "val="
+println x

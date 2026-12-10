@@ -1,0 +1,8 @@
+x = 10
+ok = true
+if ok goto L1
+goto L2
+L1:
+arg x
+printf "x=%d\n"
+L2:

@@ -123,6 +123,24 @@ static int string_has_invalid_escape(const char *text) {
     }
     return 0;
 }
+static char *extract_include_header(const char *text) {
+    const char *lt = strchr(text, '<');
+    const char *gt = lt ? strchr(lt + 1, '>') : NULL;
+    size_t len;
+    char *out;
+
+    if (!lt || !gt || gt <= lt + 1) {
+        return NULL;
+    }
+    len = (size_t)(gt - (lt + 1));
+    out = (char *)malloc(len + 1);
+    if (!out) {
+        return NULL;
+    }
+    memcpy(out, lt + 1, len);
+    out[len] = '\0';
+    return out;
+}
 %}
 
 %option noyywrap
@@ -161,13 +179,21 @@ static int string_has_invalid_escape(const char *text) {
 \n                      { /* Newlines handled by %option yylineno */ }
 
     /* --------------------------------------------------------------------------
-     * 2. Preprocessing Directives (Unsupported language feature policy)
+     * 2. Preprocessing Directives (Controlled Header Include & Policy)
      * Only physical line-start directives (optional leading spaces/tabs).
      * Mid-line '#' falls through to the unrecognized-character rule.
      * -------------------------------------------------------------------------- */
 
-^[ \t]*#[ \t]*include[ \t]*<(iostream|string)>[ \t\r]*("//"[^\n]*)? {
-                            /* Accepted standard C++ stream/string header directive (no external preprocessor) */
+^[ \t]*#[ \t]*include[ \t]*<[A-Za-z0-9_./+-]+>[ \t\r]*("//"[^\n]*)? {
+                            yylval.sval = extract_include_header(yytext);
+                            return PP_INCLUDE;
+                        }
+
+^[ \t]*#[ \t]*include[^\n]* {
+                            fflush(stdout);
+                            fprintf(stderr, "Lexical Error at line %d: Malformed #include directive\n", yylineno);
+                            fflush(stderr);
+                            cpp_lexical_error_count++;
                         }
 
 ^[ \t]*#[^\n]*          {

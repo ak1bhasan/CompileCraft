@@ -96,7 +96,7 @@ CompileCraft implements **bounded educational subsets** of C, C++, and Java rath
 
 | Aspect | C Subset (`C_Compiler/`) | C++ Subset (`CPP_Compiler/`) | Java Subset (`Java_Compiler/`) |
 |---|---|---|---|
-| **Entry & Header** | `#include <stdio.h>`, `int main()` / `int main(void)` | `#include <iostream>`, `#include <string>`, optional `using namespace std;`, `int main()` | Optional `import java.util.Scanner;` / `import java.util.*;`, `[public] class Name { public static void main(String[] args) }` |
+| **Entry & Header** | `#include <stdio.h>`, `<stdlib.h>`, `<string.h>`, `<math.h>`, `<stdbool.h>`; `int main()` / `int main(void)` | `#include <iostream>`, `<string>`, `<vector>`, `<algorithm>`, `<cmath>`, `<bits/stdc++.h>`; optional `using namespace std;`, `int main()` | Optional `import java.util.Scanner;`, `java.util.*`, `java.io.*`, `java.lang.*`; `[public] class Name { public static void main(String[] args) }` |
 | **Data Types** | `int`, `float`, `_Bool` / `bool`, fixed `char buf[N]` | `int`, `float`, `bool`, `string` / `std::string` | `int`, `float`, `boolean`, `String`, `Scanner` |
 | **Control Flow** | Blocks, `if` / `else if` / `else`, `while`, `for`, `++`/`--` | Blocks, `if` / `else if` / `else`, `while`, `for`, `++`/`--` | Blocks, `if` / `else if` / `else`, `while`, `for`, `++`/`--` |
 | **Output** | `printf(...)` (`%d`, `%f`, `%.Nf`, `%s`, `%%`) | `cout` / `std::cout << ...`, `endl` / `std::endl` | `System.out.print(...)`, `System.out.println(...)`, `Binary +` string concatenation |
@@ -230,7 +230,7 @@ mingw32-make test
 ```
 
 Verified passing counts:
-- **540 / 540** automated compiler, VM, and CLI regression cases across 21 suites (including 56 Unified CLI tests and 44 VM execution tests)
+- **550 / 550** automated compiler, VM, and CLI regression cases across 21 suites (including 56 Unified CLI tests and 44 VM execution tests)
 - **4 / 4** C unit-test executables (`test-ast-list-ownership`, `test-symbol-table`, `test-tac`, `test-vm`)
 
 ### Frontend Build, Lint & Electron E2E Suites
@@ -243,6 +243,9 @@ node frontend/tests/e2e_interactive_console.mjs
 node frontend/tests/e2e_file_rename.mjs
 node frontend/tests/e2e_ux_refinements.mjs
 node frontend/tests/e2e_workspace_management.mjs
+node frontend/tests/e2e_file_context_menu.mjs
+node frontend/tests/e2e_file_menu.mjs
+node frontend/tests/e2e_welcome_screen.mjs
 ```
 
 Verified passing counts:
@@ -252,6 +255,9 @@ Verified passing counts:
 - **File Rename E2E** (`e2e_file_rename.mjs`): **9 / 9** passed
 - **UX Refinements E2E** (`e2e_ux_refinements.mjs`): **4 / 4** passed
 - **Workspace Management E2E** (`e2e_workspace_management.mjs`): **5 / 5** passed
+- **File Context Menu E2E** (`e2e_file_context_menu.mjs`): **7 / 7** passed
+- **File Menu E2E** (`e2e_file_menu.mjs`): **9 / 9** passed
+- **Welcome Screen E2E** (`e2e_welcome_screen.mjs`): **6 / 6** passed
 
 ---
 

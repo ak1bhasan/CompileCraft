@@ -171,6 +171,17 @@ static AstNode *cc_lower_for(AstNode *init, AstNode *cond, AstNode *update,
     return outer_block;
 }
 
+static int c_is_supported_header(const char *header) {
+    if (!header) {
+        return 0;
+    }
+    return strcmp(header, "stdio.h") == 0 ||
+           strcmp(header, "stdlib.h") == 0 ||
+           strcmp(header, "string.h") == 0 ||
+           strcmp(header, "math.h") == 0 ||
+           strcmp(header, "stdbool.h") == 0;
+}
+
 %}
 
 %code requires {
@@ -252,6 +263,9 @@ static AstNode *cc_lower_for(AstNode *init, AstNode *cond, AstNode *update,
 %token <bval> KW_TRUE  306
 %token <bval> KW_FALSE 307
 %token AMP             308
+%token <sval> PP_INCLUDE 309
+
+%destructor { free($$); } PP_INCLUDE
 
 %type <node> program main_function statement var_decl_stmt assign_stmt
 %type <node> if_stmt while_stmt for_stmt block_stmt expr_stmt error_stmt
@@ -282,17 +296,35 @@ static AstNode *cc_lower_for(AstNode *init, AstNode *cond, AstNode *update,
 %%
 
 program:
-    main_function
+    include_list main_function
     {
-        compilecraft_c_ast_root = $1;
+        compilecraft_c_ast_root = $2;
         $$ = NULL;
     }
-  | main_function error
+  | include_list main_function error
     {
-        ast_free($1);
+        ast_free($2);
         compilecraft_c_ast_root = NULL;
         yyerrok;
         $$ = NULL;
+    }
+  ;
+
+include_list:
+    %empty
+  | include_list include_stmt
+  ;
+
+include_stmt:
+    PP_INCLUDE
+    {
+        if (!$1 || !c_is_supported_header($1)) {
+            fprintf(stderr,
+                    "Syntax Error at line %d: Unsupported C header '<%s>'\n",
+                    @1.first_line, $1 ? $1 : "");
+            syntax_error_count++;
+        }
+        free($1);
     }
   ;
 
