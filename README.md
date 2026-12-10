@@ -1,175 +1,188 @@
 # CompileCraft
 
-**An Educational Multi-Language Compiler and Interactive Desktop IDE**
+**A Multi-Language Educational Compiler Pipeline (C, C++, Java) with a Custom TAC Virtual Machine and Electron Desktop IDE**
 
-CompileCraft is a modular compiler front-end suite, Three-Address Code (TAC) Virtual Machine, and cross-file Electron desktop IDE built in C, Flex, Bison, TypeScript, React, and Monaco Editor. Dedicated C, C++, and Java front ends parse bounded educational language subsets into a unified Abstract Syntax Tree (AST), scoped Symbol Table, six-rule Semantic Analyzer, TAC generator, and built-in interactive TAC Virtual Machine.
+CompileCraft is a Compiler Construction Lab project implemented in C, Flex, and Bison. It compiles bounded educational subsets of **C**, **C++**, and **Java** through dedicated lexical and syntactic front ends into a shared Abstract Syntax Tree (AST), scoped Symbol Table, six-rule Semantic Analyzer, Three-Address Code (TAC) generator, and custom interactive TAC Virtual Machine—without delegating compilation or execution to `gcc`, `g++`, or `javac`.
 
-![CompileCraft Dark Theme](assets/screenshots/01-ide-overview-dark.png)
+An accompanying desktop IDE built with Electron, React, TypeScript, and Monaco Editor wraps the native `compilecraft` CLI to display each compilation stage (Tokens, AST, Symbol Table, TAC, and Diagnostics) alongside interactive standard input and output.
+
+![CompileCraft Dark Theme IDE Overview](assets/screenshots/01-ide-overview-dark.png)
 
 ---
 
 ## Table of Contents
 
-- [Project Overview](#project-overview)
 - [Screenshots](#screenshots)
 - [Key Features](#key-features)
 - [Supported Languages](#supported-languages)
-- [Architecture](#architecture)
+- [System Architecture](#system-architecture)
+- [Compiler Pipeline](#compiler-pipeline)
 - [Technology Stack](#technology-stack)
 - [Installation and Setup](#installation-and-setup)
 - [Running CompileCraft](#running-compilecraft)
 - [Testing](#testing)
-- [Project Limitations](#project-limitations)
 - [Project Structure](#project-structure)
-- [Future Development](#future-development)
+- [Known Limitations](#known-limitations)
 - [Author and License](#author-and-license)
-
----
-
-## Project Overview
-
-CompileCraft was designed to demonstrate how multiple source languages can share a single compiler middle-end and execution runtime without delegating to external compilers (`gcc`, `g++`, or `javac`):
-
-- **Multi-Language Front-Ends**: Separate Flex lexers and Bison LALR(1) parsers for **C**, **C++**, and **Java** subsets (alongside a baseline `.mc` educational mini-language) lower directly into a shared AST representation.
-- **Unified Middle-End**: A single Symbol Table, Semantic Analyzer, and TAC generator validate scope, types, and expressions uniformly across all front ends before producing line-annotated Three-Address Code.
-- **Built-In TAC Virtual Machine**: The `src/vm/` runtime executes verified TAC programs directly with support for interactive standard input (`scanf`, `cin`, `Scanner`), formatted output, runtime diagnostics, and bounded infinite-loop protection.
-- **Desktop IDE**: An Electron + React + Monaco desktop application invokes `bin/compilecraft.exe` via hardened IPC (`contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`) to stream live program I/O, inspect Tokens/AST/Symbol Table/TAC, navigate errors, organize folders, and persist workspaces to disk.
+- [Future Development](#future-development)
 
 ---
 
 ## Screenshots
 
-### Dark & Light Themes
+### IDE Overview & Themes
 
-| Dark Theme | Light Theme |
+| Dark Theme Overview | Refined Light Theme Overview |
 |---|---|
-| ![CompileCraft Dark Theme](assets/screenshots/01-ide-overview-dark.png) | ![CompileCraft Light Theme](assets/screenshots/02-ide-overview-light.png) |
+| ![CompileCraft Dark Theme](assets/screenshots/01-ide-overview-dark.png)<br>*Full desktop IDE layout in Dark Theme showing Explorer, Monaco editor, TAC panel, and Program Output.* | ![CompileCraft Light Theme](assets/screenshots/02-ide-overview-light.png)<br>*Refined Light Theme with matching Monaco syntax highlighting and panel contrast.* |
 
-### Language Pipelines (C, C++, Java)
+### Multi-Language Pipelines (C, C++, Java) & Interactive Execution
 
-| C Compiler (`Main.c` + Symbol Table) | C++ Compiler (`cin` + TAC) |
+| C Compiler (`stdio.h`, `stdlib.h`, `stdbool.h`, `scanf`/`printf`) | C++ Compiler (`bits/stdc++.h`, `cin`/`cout`, Loops) |
 |---|---|
-| ![C Compiler](assets/screenshots/03-c-compiler.png) | ![C++ Compiler](assets/screenshots/04-cpp-compiler.png) |
+| ![C Compiler Execution](assets/screenshots/03-c-compiler.png)<br>*C program using standard headers, `scanf`, `printf`, loop control flow, and live Symbol Table inspection.* | ![C++ Compiler Execution](assets/screenshots/04-cpp-compiler.png)<br>*C++ program with `#include <bits/stdc++.h>`, `using namespace std;`, `cin`, `for` loop, and TAC output.* |
 
-| Java Compiler (`Scanner` + AST) | Interactive Console (`stdin` / `stdout`) |
+| Java Compiler (`java.util.Scanner`, `java.io.*`) | Interactive Console (`stdin` / `stdout`) |
 |---|---|
-| ![Java Compiler](assets/screenshots/05-java-compiler.png) | ![Interactive Console](assets/screenshots/06-interactive-console.png) |
+| ![Java Compiler Execution](assets/screenshots/05-java-compiler.png)<br>*Java program using `Scanner` (`nextLine` and `nextInt`), string concatenation, and AST view.* | ![Interactive Console Execution](assets/screenshots/06-interactive-console.png)<br>*Interactive execution with chained `cin >> a >> b;` streaming stdin and stdout through the TAC VM.* |
 
-### Diagnostics, Workspace Management & Customization
+### Compiler Stage Analysis (Tokens, AST, Symbol Table, TAC & Diagnostics)
 
-| Diagnostics & Error Navigation | Nested Folders & Workspace Explorer |
+| Lexical Analysis — Tokens Panel | Syntax & Structural Analysis — AST Panel |
 |---|---|
-| ![Diagnostics and Error Reporting](assets/screenshots/07-diagnostics.png) | ![Workspace Management](assets/screenshots/08-workspace-management.png) |
+| ![Tokens Panel Analysis](assets/screenshots/11-tokens-analysis.png)<br>*Compiler-generated Flex token stream including `PP_INCLUDE`, keywords, identifiers, operators, and literals.* | ![AST Structure Panel](assets/screenshots/12-ast-structure.png)<br>*Shared AST built during Bison parsing showing declarations, blocks, loop lowering, conditionals, and expressions.* |
 
-| Editor & Theme Settings | Saved Disk Workspace Persistence |
+| Diagnostics & Error Navigation | Workspace & Folder Management |
 |---|---|
-| ![Theme Settings](assets/screenshots/09-theme-settings.png) | ![Workspace Saving](assets/screenshots/10-workspace-saving.png) |
+| ![Diagnostics and Error Navigation](assets/screenshots/07-diagnostics.png)<br>*Semantic error diagnostics in the Errors and Problems panels with clickable line highlighting in the editor.* | ![Workspace Management](assets/screenshots/08-workspace-management.png)<br>*File Explorer hierarchy with nested folders, multiple open tabs, and per-language compilation.* |
+
+| Editor & Theme Settings | Reopened Saved Disk Workspace |
+|---|---|
+| ![Theme and Editor Settings](assets/screenshots/09-theme-settings.png)<br>*Persistent editor settings popover for Light/Dark theme, font size, tab width, word wrap, and minimap.* | ![Reopened Saved Workspace](assets/screenshots/10-workspace-saving.png)<br>*Saved disk workspace automatically restored across Electron restarts with preserved folders and open tabs.* |
+
+#### Symbol Table & Three-Address Code (TAC)
+
+![Symbol Table and Three-Address Code Panels](assets/screenshots/13-symbol-table-and-tac.png)
+*Scoped Symbol Table (top: global scope `0` and loop scope `1`) and generated Three-Address Code (bottom: labels `L1`–`L5`, temporaries `t1`–`t5`, and `printf` argument lowering) for the same compiled C program.*
 
 ---
 
 ## Key Features
 
 ### Compiler Features
-- **Dedicated Front-Ends**: Flex scanners and conflict-free Bison LALR(1) parsers (`-Werror=conflicts-sr -Werror=conflicts-rr`) for C, C++, Java, and baseline `.mc`.
-- **Shared AST & Scoped Symbol Table**: Deterministic tree construction with strict ownership/cleanup and block-scoped symbol resolution.
-- **Six-Rule Semantic Analysis**: Enforces undeclared-variable, same-scope redeclaration, loop/block scope, type-mismatch, invalid-assignment (such as narrowing `float` to `int`), and invalid-expression checks with source line numbers.
-- **TAC Generation & Virtual Machine**: Emits Three-Address Code (`t1, t2, ...`, `L1, L2, ...`) and executes it inside CompileCraft's own TAC VM (`--run`) with tagged `int`/`float`/`bool`/`string` values, runtime error trapping, and a `1,000,000`-step execution cap.
+- **Lexical Analysis (Flex):** Dedicated Flex specifications for C, C++, Java, and the baseline `.mc` language emit typed tokens with line/column tracking (`YYLTYPE`), escape validation, and `#include` directive tokenization (`PP_INCLUDE`).
+- **Syntax Analysis (Bison):** Conflict-free LALR(1) grammars (`-Werror=conflicts-sr -Werror=conflicts-rr`) enforce valid grammar structure, header/import placement, and error recovery.
+- **AST Construction:** Bison semantic actions construct a unified, memory-managed `AstNode` tree directly during parsing.
+- **Scoped Symbol Table:** Hash-table scope stack tracking variable names, types, scope depth, declaration lines, array capacities, and exited scopes for Rule 3 scope-violation reporting.
+- **Semantic Analysis:** Shared six-rule AST pass checking undeclared identifiers, same-scope redeclarations, exited-scope references, type mismatches, narrowing assignments, and invalid expressions/I/O signatures.
+- **Error Diagnostics:** Stage-attributed (`Lexical`, `Syntax`, `Semantic`, `Runtime`) messages with line numbers that block downstream stages on compile failure.
+- **Three-Address Code (TAC):** Linearized IR generation (`t1, t2, ...`, `L1, L2, ...`) covering arithmetic, relational/logical expressions, control flow, formatted output, and interactive input opcodes.
+- **Custom TAC Virtual Machine:** Built-in C runtime executing in-memory `TacList` instructions with typed `int`/`float`/`bool`/`string` values, divide/modulo-by-zero checks, uninitialized-variable traps, and a `1,000,000`-step execution cap.
 
-### Interactive Execution
-- **C `scanf`**: Supports `%d`, `%f`, `%s`, `%Ns`, `%%`, literal/whitespace matching, and buffer-width validation.
-- **C++ `cin`**: Supports `cin >> ...` and chained `std::cin >> a >> b;` for `int`, `float`, `bool` (`0`/`1`), and `string`.
-- **Java `Scanner`**: Supports `new Scanner(System.in)` with `nextInt()`, `nextFloat()`, `nextBoolean()`, `next()`, and `nextLine()`.
-- **Streaming Console**: Persistent child-process execution over `stdin`/`stdout`/`stderr` pipes with Enter-to-submit input, **Send EOF**, and **Stop** controls.
+### Language Support
+- **C Front End (`C_Compiler/`):** Procedural C subset with `#include <stdio.h>`, `<stdlib.h>`, `<string.h>`, `<math.h>`, `<stdbool.h>`, `printf(...)`, and `scanf(...)`.
+- **C++ Front End (`CPP_Compiler/`):** Procedural C++ subset with `#include <iostream>`, `<string>`, `<vector>`, `<algorithm>`, `<cmath>`, `<bits/stdc++.h>`, `using namespace std;`, `cout`/`endl`, and chained `cin`.
+- **Java Front End (`Java_Compiler/`):** Single-class Java subset with `import java.util.Scanner;`, `java.util.*`, `java.io.*`, `java.lang.*`, `System.out.print`/`println`, `+` string concatenation, and `Scanner` input methods.
+- **Controlled Validation:** Malformed `#include` lines fail lexically; unsupported headers (e.g. `<pthread.h>`, `<thread>`) and unsupported imports (e.g. `import java.net.Socket;`) fail with explicit syntax diagnostics.
 
-### Desktop IDE
-- **Monaco Editor**: Syntax highlighting for C, C++, and Java, per-tab view-state preservation, configurable font size, tab size, word wrap, line numbers, and minimap.
-- **Run & Shortcuts**: Unsaved buffer execution via **Run** or `Ctrl+Enter` (`Cmd+Enter` on macOS), plus `Ctrl+S` save and tab-cycling shortcuts.
-- **File & Folder Management**: Explorer tree with inline **Rename** (preserving extensions and validating Windows naming rules), **New Folder** (root and nested), drag-and-drop or context-menu **Move to folder**, and default `Main.c`, `Main.cpp`, `Main.java`, plus `error-examples/`.
-- **Save Workspace As & Persistence**: Native directory picker defaulted to Desktop (`app.getPath('desktop')`), project folder creation (`CompileCraft-Workspace`), overwrite confirmation for non-empty directories, physical **Save** / disk **Revert**, and automatic workspace reopening on restart.
-- **UX & Navigation**: Light/Dark theme persistence, resizable Explorer, Analysis, and Bottom panels with saved sizes, and clickable workspace-wide diagnostic navigation that switches files, scrolls to the line, highlights it, and focuses the editor.
+### Desktop IDE Features
+- **Electron + React + TypeScript Host:** Desktop application powered by Monaco Editor with syntax highlighting and per-tab view-state preservation.
+- **Compiler Inspector Panels:** Live **Tokens**, **AST**, **Symbol Table**, **TAC**, and **Errors** views backed directly by `bin/compilecraft.exe`.
+- **Interactive Console:** Streaming `stdin`/`stdout`/`stderr` console supporting Enter-to-submit input, **Send EOF**, and **Stop** process termination, alongside workspace-wide **Problems** navigation and a read-only CLI invocation **Terminal** trace.
+- **Workspace & File Management:** Blank-workspace Welcome Screen (`New File`, `Open File`, `Open Folder`), File menu (`Save`, `Save As`, `Save Workspace As`, `Close Folder`, `New Window`), folder creation, inline file rename with Windows naming validation, copy/cut/paste/delete, and persistent disk workspaces.
+- **Themes, Layout & Shortcuts:** Persistent Dark and refined Light themes, keyboard-accessible resizable Explorer/Analysis/Bottom panels, clickable diagnostic line highlighting, and `Ctrl+Enter` unsaved-buffer execution.
 
 ---
 
 ## Supported Languages
 
-CompileCraft implements **bounded educational subsets** of C, C++, and Java rather than full ISO C, ISO C++, or standard Java specifications.
+CompileCraft implements **bounded educational language subsets** rather than complete ISO C, ISO C++, or standard Java implementations.
 
-| Aspect | C Subset (`C_Compiler/`) | C++ Subset (`CPP_Compiler/`) | Java Subset (`Java_Compiler/`) |
+| Aspect | C (`C_Compiler/`) | C++ (`CPP_Compiler/`) | Java (`Java_Compiler/`) |
 |---|---|---|---|
-| **Entry & Header** | `#include <stdio.h>`, `<stdlib.h>`, `<string.h>`, `<math.h>`, `<stdbool.h>`; `int main()` / `int main(void)` | `#include <iostream>`, `<string>`, `<vector>`, `<algorithm>`, `<cmath>`, `<bits/stdc++.h>`; optional `using namespace std;`, `int main()` | Optional `import java.util.Scanner;`, `java.util.*`, `java.io.*`, `java.lang.*`; `[public] class Name { public static void main(String[] args) }` |
-| **Data Types** | `int`, `float`, `_Bool` / `bool`, fixed `char buf[N]` | `int`, `float`, `bool`, `string` / `std::string` | `int`, `float`, `boolean`, `String`, `Scanner` |
-| **Control Flow** | Blocks, `if` / `else if` / `else`, `while`, `for`, `++`/`--` | Blocks, `if` / `else if` / `else`, `while`, `for`, `++`/`--` | Blocks, `if` / `else if` / `else`, `while`, `for`, `++`/`--` |
-| **Output** | `printf(...)` (`%d`, `%f`, `%.Nf`, `%s`, `%%`) | `cout` / `std::cout << ...`, `endl` / `std::endl` | `System.out.print(...)`, `System.out.println(...)`, `Binary +` string concatenation |
-| **Interactive Input** | `scanf(...)` (`%d`, `%f`, `%s`, `%Ns`, `%%`) | `cin` / `std::cin >> ...` (single & chained) | `Scanner` (`nextInt`, `nextFloat`, `nextBoolean`, `next`, `nextLine`) |
-| **Subset Limitations** | No structs, pointers (except `&var` in `scanf`), arrays beyond `char buf[N]`, user functions, `switch`, `break`/`continue`, `#define` | No classes, templates, STL containers, references, operator overloading, `std::getline`, `boolalpha`, `#define` | Single entry class/method only; no OOP methods/fields/inheritance, generics, arrays beyond `String[] args`, `try-catch`, or JVM bytecode |
+| **Lexer & Parser** | Flex (`lexer.l`) + Bison LALR(1) (`parser.y`) | Flex (`lexer.l`) + Bison LALR(1) (`parser.y`) | Flex (`lexer.l`) + Bison LALR(1) (`parser.y`) |
+| **Entry Point** | `int main()` / `int main(void)` | Optional `using namespace std;`, `int main()` / `int main(void)` | `[public] class Name { public static void main(String[] args) }` |
+| **Supported Constructs** | `int`, `float`, `_Bool`/`bool`, fixed `char buf[N]`; blocks, `if`/`else if`/`else`, `while`, `for`, `++`/`--`, arithmetic/relational/logical ops | `int`, `float`, `bool`, `string`/`std::string`; blocks, `if`/`else if`/`else`, `while`, `for`, `++`/`--`, arithmetic/relational/logical ops | `int`, `float`, `boolean`, `String`, `Scanner`; blocks, `if`/`else if`/`else`, `while`, `for`, `++`/`--`, string `+` concatenation |
+| **Headers & Imports (M19)** | `#include <stdio.h>`, `<stdlib.h>`, `<string.h>`, `<math.h>`, `<stdbool.h>` (tokenized as `PP_INCLUDE`, validated before `main`) | `#include <iostream>`, `<string>`, `<vector>`, `<algorithm>`, `<cmath>`, `<bits/stdc++.h>` (tokenized as `PP_INCLUDE`, validated before `main`) | `import java.util.Scanner;`, `java.util.*`, `java.io.*`, `java.lang.*`, `java.lang.System`, `java.lang.String` (validated before `class`) |
+| **Input / Output** | `printf` (`%d`, `%f`, `%.Nf`, `%s`, `%%`), `scanf` (`%d`, `%f`, `%s`, `%Ns`, `%%`, `&var`) | `cout`/`std::cout << ...`, `endl`/`std::endl`, single and chained `cin`/`std::cin >> ...` | `System.out.print`, `System.out.println`, `new Scanner(System.in)` (`nextInt`, `nextFloat`, `nextBoolean`, `next`, `nextLine`) |
+| **Known Limitations** | No user functions, structs, general arrays/pointers, `switch`, `break`/`continue`, `#define`, or unimplemented `<stdlib.h>`/`<math.h>`/`<string.h>` library calls | No user classes/methods, templates, STL container types (`std::vector`, `std::sort`, etc.), references, `std::getline`, `boolalpha`, or `#define` | Single entry class/`main` only; no user methods/fields/inheritance, generics, arrays beyond `String[] args`, `try-catch`, or unimplemented `java.io`/`java.util` classes |
 
 ---
 
-## Architecture
+## System Architecture
 
-### Compilation and Execution Pipeline
+CompileCraft separates its **C-based compiler and TAC VM** from the **Electron/React desktop IDE**. Node.js and Electron do not perform compilation or execution logic; they act solely as a hardened desktop shell that invokes the native compiled C binaries.
+
+![CompileCraft System Architecture](assets/diagram.png)
+*System architecture diagram showing the Desktop IDE UI, Electron Host IPC boundary, Language Front Ends, Shared Compiler Middle End, and TAC Virtual Machine (`assets/diagram.png`).*
+
+### Architectural Layers
+
+1. **Desktop IDE UI (`frontend/src/`):** React + TypeScript application (`App.tsx`, `Workspace.tsx`, `EditorPane.tsx`, `FileExplorer.tsx`, `ResultsPanel.tsx`, `BottomPanel.tsx`, `WelcomeScreen.tsx`) managing Monaco editor buffers, panel layout persistence, and workspace state (`useWorkspace.ts`).
+2. **Electron Integration (`frontend/electron/`):** `preload.cjs` exposes a restricted `window.compilecraft` API via `contextBridge` (`contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`). `main.cjs` validates requests, writes active editor buffers to temporary files, and spawns `bin/compilecraft.exe` directly (`shell: false`), streaming live program I/O over `compilecraft:exec-event`. `workspaceManager.cjs` handles validated disk workspace operations.
+3. **Language Front Ends (`C_Compiler/`, `CPP_Compiler/`, `Java_Compiler/`):** Independent Flex lexers and Bison parsers convert `.c`, `.cpp`, and `.java` sources into the same AST representation. Each front end builds a lexer binary (`compilecraft-lexer-{c,cpp,java}.exe`) and a full compiler driver (`compilecraft-{c,cpp,java}.exe`). Separate baseline `.mc` drivers (`src/lexer/`, `src/parser/`, `src/semantic/`, `src/tac/`) are retained for milestone regression suites.
+4. **Shared Compiler Middle End (`src/ast/`, `src/symbol_table/`, `src/semantic/`, `src/tac/`):** One unified C implementation handles AST node ownership (`ast.c`), scoped symbol lookup (`symbol_table.c`), six-rule semantic validation (`semantic.c`), and TAC lowering (`tac.c`) across all three languages.
+5. **TAC Execution Engine (`src/vm/`):** `vm.c` and `vm_value.c` execute the in-memory `TacList` produced by `tac_generate_program()` when invoked with `--run`.
+
+> **Note on runtime routing vs. diagram overview:** In the implementation, `src/main.c` (`bin/compilecraft.exe`) acts as the top-level CLI dispatcher that routes `.c`, `.cpp`, and `.java` inputs by extension to the corresponding `compilecraft-{c,cpp,java}.exe` or `compilecraft-lexer-{c,cpp,java}.exe` sibling executable; each front end's `main_compiler.c` then drives parsing, semantic analysis, TAC generation, and `vm_execute()` directly in memory.
+
+---
+
+## Compiler Pipeline
 
 ```text
-Source Code → Lexer → Parser → AST → Symbol Table → Semantic Analysis → TAC → Virtual Machine → Program Output
+Source Code → Lexical Analysis → Syntax Analysis → AST → Semantic Analysis → TAC Generation → TAC Virtual Machine → Program Output
 ```
 
-```mermaid
-flowchart LR
-    Src["Source (.c / .cpp / .java)"] --> Lex["Flex Lexer"]
-    Lex --> Parse["Bison LALR(1) Parser"]
-    Parse --> Ast["Shared AST (src/ast)"]
-    Ast --> Sym["Symbol Table (src/symbol_table)"]
-    Sym --> Sem["Semantic Analyzer (src/semantic)"]
-    Sem --> Tac["TAC Generator (src/tac)"]
-    Tac --> Vm["Shared TAC VM (src/vm --run)"]
-    Vm --> Out["Interactive Stdin / Stdout"]
-    Cli["Unified CLI (bin/compilecraft.exe)"] --> Ide["Electron + React + Monaco IDE"]
-    Vm --> Cli
-```
-
-### Repository Component Roles
-
-- `src/`: Unified CLI dispatcher (`main.c`), baseline `.mc` lexer/parser, shared AST core, scoped Symbol Table, Semantic Analyzer, TAC generator, and Shared TAC Virtual Machine (`src/vm/`).
-- `C_Compiler/`, `CPP_Compiler/`, `Java_Compiler/`: Language-specific Flex specifications, Bison parsers, token tables, and standalone compiler drivers (`compilecraft-c.exe`, `compilecraft-cpp.exe`, `compilecraft-java.exe`).
-- `frontend/`: Electron desktop host (`electron/main.cjs`, `preload.cjs`, `workspaceManager.cjs`), React/TypeScript UI (`src/`), and Electron CDP E2E test suites (`tests/`).
-- `tests/`: Regression test runner (`run_tests.py`), C unit-test harnesses, Unified CLI tests, VM execution tests, and language/baseline golden suites.
-- `docs/`: Technical architecture documents, language subset specifications, design decisions (`decisions.md`), and milestone roadmap (`roadmap.md`).
+1. **Lexical Analysis (Flex):** Scans raw source characters into typed tokens (including `PP_INCLUDE` for C/C++ `#include <...>` directives), strips comments and whitespace, tracks line/column coordinates, and rejects unrecognized characters, invalid escapes, or malformed `#include` lines.
+2. **Syntax Analysis (Bison):** Consumes tokens from Flex (`yylex()`), enforces language grammar rules and header/import placement, and reports syntax errors with recovery while gating downstream stages on failure.
+3. **Abstract Syntax Tree (AST):** Constructed directly inside Bison grammar actions (no separate full Parse Tree is stored or displayed). Language-specific syntax such as `for` loops, `printf`, `cout`, and `System.out.println` is normalized into shared `AstNode` structures passed to the middle end.
+4. **Semantic Analysis & Symbol Table:** Traverses the AST using the scoped Symbol Table to verify declarations, block/loop scope visibility, type compatibility, narrowing assignments, and I/O format/target contracts before freeing or rejecting invalid programs.
+5. **TAC Generation:** Walks the semantically verified AST to emit linear Three-Address Code (`TacList`) with temporary registers (`t1, t2, ...`), control-flow labels (`L1, L2, ...`), and typed I/O instructions; the AST is freed immediately afterward.
+6. **TAC Virtual Machine:** Executes the in-memory `TacList` instruction by instruction under `--run`, maintaining variable storage, evaluating expressions/jumps, servicing interactive `stdin`/`stdout`, trapping runtime faults, and halting infinite loops at `1,000,000` steps.
 
 ---
 
 ## Technology Stack
 
-| Layer | Technologies |
-|---|---|
-| **Compiler & VM** | C (C11), GCC (MSYS2 UCRT64), Flex, Bison, GNU Make |
-| **Desktop Host** | Electron, Node.js (`contextBridge`, `child_process.spawn`, `fs.promises`, `dialog`) |
-| **Frontend UI** | TypeScript, React, Vite, Monaco Editor (`@monaco-editor/react`, `monaco-editor`), Tailwind CSS, Lucide Icons (`lucide-react`) |
-| **Linting & Testing** | `oxlint`, Python (`tests/run_tests.py`, `tests/cli/test_cli.py`, `tests/vm/test_vm_execution.py`), Node.js CDP E2E scripts |
+### Compiler & Virtual Machine
+- **Implementation Language:** C (C11, compiled with `-Wall -Wextra -pedantic -std=c11`)
+- **Compiler Generators:** Flex (lexical analysis), GNU Bison (LALR(1) parsing)
+- **Toolchain & Build:** GCC (MSYS2 UCRT64), GNU Make (`mingw32-make`)
+- **Supported Educational Target Frontends:** C, C++, and Java subsets (plus baseline `.mc`)
+
+### Desktop IDE & Test Tooling
+- **Frontend UI:** React, TypeScript, Monaco Editor (`@monaco-editor/react`, `monaco-editor`), Vite, Tailwind CSS, `lucide-react`
+- **Desktop Host & IPC:** Electron, Node.js (`contextBridge`, `ipcMain`, `child_process.spawn`, `fs.promises`)
+- **Quality & Automated Testing:** Python 3 (`tests/run_tests.py`, `tests/cli/test_cli.py`, `tests/vm/test_vm_execution.py`), `oxlint`, Node.js CDP Electron E2E test suites
 
 ---
 
 ## Installation and Setup
 
 ### Prerequisites (Windows)
+1. **64-bit MSYS2 UCRT64 toolchain** (default path `E:/msys64` in [Makefile](Makefile); override via `MSYS2_ROOT=<path>` if installed elsewhere):
+   - `gcc` (C11)
+   - `flex`
+   - `bison`
+   - `mingw32-make` (GNU Make)
+2. **Python 3** available on `PATH` (for compiler, VM, and CLI test runners).
+3. **Node.js and npm** (for building and launching the Electron IDE).
 
-- **64-bit MSYS2 UCRT64 toolchain** (configured in `Makefile`):
-  - `gcc` (C11)
-  - `flex`
-  - `bison`
-  - `mingw32-make` (GNU Make)
-- **Python 3** on `PATH` (for regression test runners)
-- **Node.js & npm** (for the Electron desktop IDE)
-
-### 1. Build the Compiler & VM Binaries
+### Build the Compiler & VM Binaries
 
 ```powershell
 mingw32-make toolchain-check
 mingw32-make all
 ```
 
-This builds `bin/compilecraft.exe`, the C/C++/Java front-end compilers, baseline `.mc` drivers, and C unit-test binaries.
+If MSYS2 is installed at a different location (for example `C:/msys64`), pass `MSYS2_ROOT`:
 
-### 2. Install Frontend Dependencies & Build the IDE Bundle
+```powershell
+mingw32-make MSYS2_ROOT=C:/msys64 all
+```
+
+### Install Frontend Dependencies & Build the IDE
 
 ```powershell
 npm --prefix frontend install
@@ -182,7 +195,7 @@ npm --prefix frontend run build
 
 ### Desktop IDE
 
-Launch the Electron desktop IDE using the repository launcher or npm script:
+Launch the Electron application using the repository batch launcher or npm script:
 
 ```powershell
 .\run_ide.bat
@@ -194,32 +207,38 @@ Or via npm:
 npm --prefix frontend run electron:start
 ```
 
-### Command-Line Compiler
+Basic IDE workflow:
+1. From the Welcome Screen (or **File** menu), click **New File...**, **Open File...**, or **Open Folder...**.
+2. Select **C**, **C++**, or **Java** in the top language selector and edit your code in Monaco.
+3. Save individual files with `Ctrl+S` or export the full project via **Save Workspace As...**.
+4. Click **Run** or press `Ctrl+Enter` to compile and execute the latest editor contents (including unsaved edits).
+5. Enter interactive input directly in the **Program Output** console (press `Enter` to send a line, **Send EOF** to close stdin, or **Stop** to terminate).
+6. Switch between **Tokens**, **AST**, **Symbol Table**, **TAC**, and **Errors** in the right-hand analysis panel, or click any diagnostic in **Errors** / **Problems** to jump straight to that line.
 
-Use `bin/compilecraft.exe` for `.c`, `.cpp`, and `.java` files:
+### Unified Command-Line Compiler (`bin\compilecraft.exe`)
 
 ```powershell
-# Compile and execute via Shared TAC VM
-.\bin\compilecraft.exe --run tests\cli\valid_c.c
-.\bin\compilecraft.exe --run tests\cli\valid_cpp.cpp
-.\bin\compilecraft.exe --run tests\cli\ValidJava.java
+# Compile and execute on the custom TAC Virtual Machine
+.\bin\compilecraft.exe --run tests\c\tac\15_std_headers.c
+.\bin\compilecraft.exe --run tests\cpp\tac\19_bits_stdcpp_headers.cpp
+.\bin\compilecraft.exe --run tests\java\tac\19_multiple_imports.java
 
 # Inspect individual compilation stages
-.\bin\compilecraft.exe --tokens tests\cli\valid_c.c
-.\bin\compilecraft.exe --ast tests\cli\valid_cpp.cpp
-.\bin\compilecraft.exe --symtab tests\cli\ValidJava.java
+.\bin\compilecraft.exe --tokens tests\c\tac\15_std_headers.c
+.\bin\compilecraft.exe --ast tests\cpp\tac\19_bits_stdcpp_headers.cpp
+.\bin\compilecraft.exe --symtab tests\java\tac\19_multiple_imports.java
 
-# Emit TAC without executing
-.\bin\compilecraft.exe tests\cli\valid_c.c
+# Emit Three-Address Code (default mode)
+.\bin\compilecraft.exe tests\cpp\tac\19_bits_stdcpp_headers.cpp
 ```
 
-For baseline `.mc` files, use the dedicated pipeline drivers (`bin\compilecraft-lexer.exe`, `bin\compilecraft-parser.exe`, `bin\compilecraft-semantic.exe`, `bin\compilecraft-tac.exe`).
+Baseline `.mc` fixtures use their standalone drivers (`bin\compilecraft-lexer.exe`, `bin\compilecraft-parser.exe`, `bin\compilecraft-semantic.exe`, `bin\compilecraft-tac.exe`).
 
 ---
 
 ## Testing
 
-### Compiler, VM & CLI Suites
+### Compiler, VM & Unified CLI Suites
 
 ```powershell
 # Full clean build + all C unit tests and automated regression suites
@@ -229,9 +248,16 @@ mingw32-make clean all test
 mingw32-make test
 ```
 
-Verified passing counts:
-- **550 / 550** automated compiler, VM, and CLI regression cases across 21 suites (including 56 Unified CLI tests and 44 VM execution tests)
-- **4 / 4** C unit-test executables (`test-ast-list-ownership`, `test-symbol-table`, `test-tac`, `test-vm`)
+Latest verified M19 results (`mingw32-make clean all test`):
+- **Build cleanliness:** Zero GCC warnings (`-Wall -Wextra -pedantic -std=c11`), zero Bison conflicts (`-Werror=conflicts-sr -Werror=conflicts-rr`).
+- **C Unit Executables:** **4 / 4 passed** (`test-ast-list-ownership`, `test-symbol-table`, `test-tac`, `test-vm`).
+- **Automated Regression & CLI Suites:** **550 / 550 cases passed** across 21 suites:
+  - Baseline `.mc`: Lexer (`18/18`), Parser (`34/34`), Expr AST (`30/30`), Program AST (`25/25`), AST Ownership (`14/14`), Semantic (`26/26`), TAC Golden (`16/16`).
+  - C Front End: Lexer (`28/28`), Parser (`27/27`), Semantic (`27/27`), TAC (`15/15`).
+  - C++ Front End: Lexer (`25/25`), Parser (`36/36`), Semantic (`14/14`), TAC (`20/20`).
+  - Java Front End: Lexer (`20/20`), Parser (`38/38`), Semantic (`18/18`), TAC (`19/19`).
+  - Shared TAC VM Execution (`tests/vm/test_vm_execution.py`): **44 / 44** passed.
+  - Unified CLI (`tests/cli/test_cli.py`): **56 / 56** passed.
 
 ### Frontend Build, Lint & Electron E2E Suites
 
@@ -248,26 +274,17 @@ node frontend/tests/e2e_file_menu.mjs
 node frontend/tests/e2e_welcome_screen.mjs
 ```
 
-Verified passing counts:
-- **Frontend build**: `tsc -b && vite build` passed (`0` errors)
-- **Frontend lint**: `oxlint src` passed (`0 warnings, 0 errors`)
-- **Interactive Console E2E** (`e2e_interactive_console.mjs`): **16 / 16** passed
-- **File Rename E2E** (`e2e_file_rename.mjs`): **9 / 9** passed
-- **UX Refinements E2E** (`e2e_ux_refinements.mjs`): **4 / 4** passed
-- **Workspace Management E2E** (`e2e_workspace_management.mjs`): **5 / 5** passed
-- **File Context Menu E2E** (`e2e_file_context_menu.mjs`): **7 / 7** passed
-- **File Menu E2E** (`e2e_file_menu.mjs`): **9 / 9** passed
-- **Welcome Screen E2E** (`e2e_welcome_screen.mjs`): **6 / 6** passed
-
----
-
-## Project Limitations
-
-- **Educational Language Subsets**: None of the front ends implement full ISO C, ISO C++, or standard Java specifications (see `docs/c_frontend.md`, `docs/cpp_frontend.md`, and `docs/java_frontend.md`).
-- **Unified Simplified Scope & Initializer Model**: Initializers are evaluated before inserting a newly declared variable into the current block scope (`{ int x = x + 1; }` resolves the RHS `x` to an enclosing scope), and Java local block shadowing is permitted unlike strict JLS §6.4.
-- **Logical Operators (`DEC-07`)**: `&&` and `||` currently use eager TAC evaluation rather than short-circuit branching.
-- **VM Execution Only**: CompileCraft executes verified TAC on its internal Virtual Machine rather than generating native x86/ARM binaries or JVM classfiles. Execution is capped at `1,000,000` VM steps to trap infinite loops safely.
-- **Packaging**: Electron runs from the local workspace (`electron .` / `run_ide.bat`); standalone Windows installer packaging (M14) is not yet bundled.
+Latest verified M19 frontend results:
+- **Frontend Build (`tsc -b && vite build`):** Passed (`0` errors).
+- **Frontend Lint (`oxlint src`):** Passed (`0` warnings, `0` errors across 36 files).
+- **Electron E2E Suites (56 / 56 passed across 7 suites):**
+  - `e2e_interactive_console.mjs`: **16 / 16** passed
+  - `e2e_file_rename.mjs`: **9 / 9** passed
+  - `e2e_ux_refinements.mjs`: **4 / 4** passed
+  - `e2e_workspace_management.mjs`: **5 / 5** passed
+  - `e2e_file_context_menu.mjs`: **7 / 7** passed
+  - `e2e_file_menu.mjs`: **9 / 9** passed
+  - `e2e_welcome_screen.mjs`: **6 / 6** passed
 
 ---
 
@@ -275,32 +292,45 @@ Verified passing counts:
 
 ```text
 CompileCraft/
-├── .gitignore
-├── Makefile
-├── README.md
-├── run_ide.bat
+├── Makefile                     # Toolchain checks, compiler/VM builds, and 21+ test targets
+├── README.md                    # Project documentation and visual showcase
+├── run_ide.bat                  # Windows launcher for the Electron desktop IDE
 ├── assets/
-│   └── screenshots/             # Genuine Electron IDE captures used in README.md
-├── C_Compiler/                  # C-subset Flex lexer, Bison parser, and CLI driver
-├── CPP_Compiler/                # C++-subset Flex lexer, Bison parser, and CLI driver
-├── Java_Compiler/               # Java-subset Flex lexer, Bison parser, and CLI driver
-├── docs/                        # Architecture, grammar, frontend, TAC, VM, and roadmap specs
-├── frontend/                    # Electron + React + TypeScript + Monaco desktop IDE
-│   ├── electron/                # Main process, preload bridge, and workspace persistence
-│   ├── public/                  # App icon assets
-│   ├── src/                     # React UI, Monaco integration, Explorer, and IPC services
-│   └── tests/                   # Electron CDP E2E test suites
-├── src/                         # Unified CLI, baseline .mc front end, AST, Symtab, Semantic, TAC, VM
-└── tests/                       # C unit tests, Python regression runners, and golden suites
+│   ├── diagram.png              # System architecture diagram
+│   └── screenshots/             # 13 genuine M19 Electron IDE captures
+├── C_Compiler/                  # C-subset Flex lexer, Bison parser, tokens, and CLI driver
+├── CPP_Compiler/                # C++-subset Flex lexer, Bison parser, tokens, and CLI driver
+├── Java_Compiler/               # Java-subset Flex lexer, Bison parser, tokens, and CLI driver
+├── src/
+│   ├── main.c                   # Unified multi-language CLI dispatcher (bin/compilecraft.exe)
+│   ├── lexer/                   # Baseline .mc lexer
+│   ├── parser/                  # Baseline .mc parser
+│   ├── ast/                     # Shared AST representation and ownership helpers
+│   ├── symbol_table/            # Shared scoped Symbol Table
+│   ├── semantic/                # Shared six-rule Semantic Analyzer
+│   ├── tac/                     # Shared Three-Address Code (TAC) generator
+│   └── vm/                      # Shared TAC Virtual Machine and tagged value runtime
+├── frontend/
+│   ├── electron/                # Main process, preload IPC bridge, and disk workspace manager
+│   ├── public/                  # Desktop application icon assets
+│   ├── src/                     # React/TypeScript IDE shell, Monaco editor, panels, services
+│   └── tests/                   # 7 Electron CDP end-to-end test suites
+├── tests/                       # C unit tests, Python regression runners, CLI/VM/language suites
+└── docs/                        # Technical specs (grammar, tokens, AST, TAC, VM, frontends)
 ```
 
 ---
 
-## Future Development
+## Known Limitations
 
-- **Desktop Installer Packaging (M14)**: Package standalone Windows distributables bundling `bin/compilecraft.exe` and Electron assets.
-- **Short-Circuit Logical Codegen (`DEC-07`)**: Upgrade `&&` and `||` TAC generation from eager evaluation to short-circuit control-flow lowering.
-- **Expanded Language Coverage**: Incremental support for user-defined functions, multi-dimensional arrays, `break`/`continue`/`switch`, and compound assignments within the shared IR.
+- **Bounded Educational Subsets:** None of the three front ends implement full ISO C, ISO C++, or standard Java specifications (see [docs/c_frontend.md](docs/c_frontend.md), [docs/cpp_frontend.md](docs/cpp_frontend.md), and [docs/java_frontend.md](docs/java_frontend.md)).
+- **Header & Import Recognition vs. Library Coverage:** Recognizing headers such as `<stdlib.h>`, `<string.h>`, `<math.h>`, `<vector>`, `<algorithm>`, `<cmath>`, `<bits/stdc++.h>`, or `import java.io.*;` validates and permits standard source headers without implementing every STL container, math function, or Java library class. Calls to unimplemented library APIs are rejected with compile-time diagnostics.
+- **No Arbitrary Preprocessing or Macros:** `#define`, `#ifdef`, `#pragma`, and quoted local includes (`#include "..."`) are intentionally rejected; no external preprocessor or filesystem header loading is performed.
+- **Logical Operator Evaluation (`DEC-07`):** `&&` and `||` currently emit eager TAC evaluation rather than short-circuit control-flow jumps.
+- **Unified Simplified Scoping:** Variable initializers evaluate before inserting the newly declared variable into the current scope, and Java block shadowing is allowed uniformly under the shared Symbol Table.
+- **VM-Only Execution & Step Limit:** Programs run on CompileCraft's TAC Virtual Machine (capped at `1,000,000` steps to prevent infinite loops) rather than emitting native x86/ARM machine code or JVM bytecode.
+- **IDE Diagnostic Columns & Terminal Tab:** Compiler error output reports source line numbers without column numbers, and the bottom **Terminal** tab is a read-only CLI invocation log rather than an interactive system shell.
+- **Desktop Packaging:** The IDE runs locally via Electron (`run_ide.bat` / `npm --prefix frontend run electron:start`); a standalone Windows installer is not yet packaged.
 
 ---
 
@@ -308,3 +338,13 @@ CompileCraft/
 
 - **Repository**: [ak1bhasan/CompileCraft](https://github.com/ak1bhasan/CompileCraft)
 - **License**: No explicit license file is currently present in the repository.
+
+---
+
+## Future Development
+
+Potential optional extensions for future work include:
+- Packaging a standalone Windows desktop installer bundling `bin/compilecraft.exe` and Electron assets.
+- Upgrading `&&` and `||` TAC lowering from eager evaluation to short-circuit branching (`DEC-07`).
+- Extending the shared IR and front ends with user-defined functions, general arrays, `switch`, `break`/`continue`, and additional standard library functions.
+- Consolidating IDE analysis/execution CLI invocations to reduce redundant compilation passes per run.
